@@ -31,6 +31,20 @@ function H.make_repo(files)
 	return root
 end
 
+---コミットが1つも無い（git init 直後の）リポジトリ。files はコミットせずに書くだけ。
+function H.make_unborn_repo(files)
+	local root = vim.fn.resolve(vim.fn.tempname())
+	vim.fn.mkdir(root, "p")
+	run(root, { "git", "init", "-q", "-b", "main" })
+	run(root, { "git", "config", "user.email", "test@example.com" })
+	run(root, { "git", "config", "user.name", "test" })
+	run(root, { "git", "config", "commit.gpgsign", "false" })
+	for rel, lines in pairs(files or {}) do
+		H.write(root, rel, lines)
+	end
+	return root
+end
+
 function H.git(root, args)
 	return run(root, vim.list_extend({ "git" }, args))
 end

@@ -30,6 +30,35 @@ T["resolve_rev() returns the commit sha or nil"] = function()
 	eq(git.resolve_rev(root, "no-such-ref"), nil)
 end
 
+T["unborn() is true only before the first commit"] = function()
+	local root = H.make_unborn_repo({ ["a.txt"] = { "x" } })
+	eq(git.unborn(root), true)
+	H.git(root, { "add", "a.txt" })
+	H.git(root, { "commit", "-q", "-m", "first" })
+	eq(git.unborn(root), false)
+end
+
+T["unborn() is false on a detached HEAD"] = function()
+	local root = H.make_repo({ ["a.txt"] = { "x" } })
+	H.git(root, { "switch", "-q", "--detach" })
+	eq(git.unborn(root), false)
+end
+
+T["empty_tree() matches the repository's empty tree object"] = function()
+	local root = H.make_unborn_repo({})
+	eq(git.empty_tree(root), "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+end
+
+T["changed_files() against the empty tree lists staged files as added"] = function()
+	local root = H.make_unborn_repo({ ["staged.txt"] = { "s" }, ["untracked.txt"] = { "u" } })
+	H.git(root, { "add", "staged.txt" })
+	H.write(root, "staged.txt", { "s", "edited after staging" })
+	local files = by_path(git.changed_files(root, git.empty_tree(root)))
+	eq(files["staged.txt"].status, "A")
+	eq(files["untracked.txt"].status, "?")
+	eq(git.show(root, git.empty_tree(root), "staged.txt"), nil)
+end
+
 T["changed_files() reports modified, added, deleted, renamed and untracked"] = function()
 	local root = H.make_repo({
 		["mod.txt"] = { "a" },

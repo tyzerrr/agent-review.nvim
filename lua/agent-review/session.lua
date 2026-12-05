@@ -907,6 +907,10 @@ function Session:follow_base()
 		return false
 	end
 	self:set_base(self:target_sha())
+	-- 空ツリーと比べていた（まだcommitが無かった）時の見出しを、最初のcommitで普通の名前に戻す。
+	if self.mode == "working" then
+		self.label = self.base
+	end
 	return true
 end
 

@@ -99,6 +99,18 @@ T["reports when no base branch can be found"] = function()
 	eq(child.lua_get("_G.notified")[1]:find("branch.base", 1, true) ~= nil, true)
 end
 
+T["says there are no commits yet instead of a missing ancestor"] = function()
+	local root = H.make_unborn_repo({ ["a.lua"] = { "x" } })
+	child.lua("vim.cmd.cd(...)", { root })
+	child.lua([[
+		_G.notified = {}
+		vim.notify = function(msg) table.insert(_G.notified, msg) end
+	]])
+	child.cmd("AgentReviewBranch main")
+	eq(child.lua_get([[require("agent-review")._session]]), vim.NIL)
+	eq(child.lua_get("_G.notified")[1]:find("no commits yet", 1, true) ~= nil, true)
+end
+
 T["m in the tree switches between uncommitted and branch"] = function()
 	local root = setup_repo()
 	child.cmd("edit " .. root .. "/wip.lua")

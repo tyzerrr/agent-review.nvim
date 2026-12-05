@@ -1,7 +1,7 @@
 local M = {}
 
-local function run(cwd, args)
-	local res = vim.system(vim.list_extend({ "git" }, args), { cwd = cwd, text = true }):wait()
+local function run(cwd, args, stdin)
+	local res = vim.system(vim.list_extend({ "git" }, args), { cwd = cwd, text = true, stdin = stdin }):wait()
 	return res.code == 0, res.stdout or "", res.stderr or ""
 end
 
@@ -66,6 +66,22 @@ end
 ---@return string|nil sha
 function M.resolve_rev(root, rev)
 	local ok, out = run(root, { "rev-parse", "--verify", "--quiet", rev .. "^{commit}" })
+	return ok and vim.trim(out) or nil
+end
+
+---まだ1つもcommitが無い（HEADが生まれていないブランチを指す）か。
+---HEADが解決できないだけでは HEAD~1 の打ち間違い等と区別できないので、HEADがブランチを指していることも確かめる。
+function M.unborn(root)
+	if M.resolve_rev(root, "HEAD") then
+		return false
+	end
+	return (run(root, { "symbolic-ref", "--quiet", "HEAD" }))
+end
+
+---空のツリーのオブジェクト名。SHA-256のリポジトリでは値が違うので、決め打ちせずgitに聞く。
+---@return string|nil
+function M.empty_tree(root)
+	local ok, out = run(root, { "hash-object", "-t", "tree", "--stdin" }, "")
 	return ok and vim.trim(out) or nil
 end
 
