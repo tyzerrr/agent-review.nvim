@@ -74,6 +74,13 @@ function M.resolve(base, root)
 		return nil, "not inside a git repository"
 	end
 	local sha = git.resolve_rev(root, base)
+	if not sha and base == "HEAD" and git.unborn(root) then
+		-- 最初のcommitの前でも、エージェントが作ったファイルを全部新規として見られるようにする。
+		local tree = git.empty_tree(root)
+		if tree then
+			return { root = root, base = base, base_sha = tree, mode = "working", label = "HEAD (no commits yet)" }
+		end
+	end
 	if not sha then
 		return nil, "unknown revision: " .. base
 	end
@@ -89,6 +96,9 @@ function M.resolve_branch(ref, root)
 		return nil, "not inside a git repository"
 	end
 	local opts = config.options.branch or {}
+	if git.unborn(root) then
+		return nil, "no commits yet; branch mode needs at least one commit"
+	end
 	ref = ref or opts.base or git.default_branch(root, opts.remote)
 	if not ref then
 		return nil, "could not find the branch to compare with; set branch.base (e.g. \"origin/main\")"

@@ -135,6 +135,27 @@ T["open"]["accepts an explicit base revision"] = function()
 	eq(root ~= nil, true)
 end
 
+T["open"]["shows every file as new in a repository with no commits"] = function()
+	local root = H.make_unborn_repo({ ["staged.lua"] = { "return 1" }, ["untracked.lua"] = { "return 2" } })
+	H.git(root, { "add", "staged.lua" })
+	child.lua("vim.cmd.cd(...)", { root })
+	child.lua([[require("agent-review").open()]])
+	local files = child.lua_get([[vim.tbl_map(function(f) return f.path .. ":" .. f.status end, require("agent-review")._session.files)]])
+	eq(files, { "staged.lua:A", "untracked.lua:?" })
+	eq(child.lua_get([[require("agent-review")._session.label]]), "HEAD (no commits yet)")
+	eq(state().left.lines, { "" })
+	eq(state().right.name, root .. "/staged.lua")
+end
+
+T["open"]["still errors on an unknown base in a repository with no commits"] = function()
+	local root = H.make_unborn_repo({ ["a.lua"] = { "x" } })
+	child.lua("vim.cmd.cd(...)", { root })
+	child.lua([[_G.msgs = {}; vim.notify = function(m) table.insert(_G.msgs, m) end]])
+	child.lua([[require("agent-review").open("HEAD~1")]])
+	eq(child.lua_get([[require("agent-review")._session]]), vim.NIL)
+	eq(child.lua_get("_G.msgs")[1]:find("unknown revision: HEAD~1", 1, true) ~= nil, true)
+end
+
 T["follow"] = MiniTest.new_set()
 
 T["follow"]["switches the base side when the right window edits another changed file"] = function()
@@ -437,6 +458,18 @@ T["auto refresh"]["drops files once they are committed"] = function()
 	eq(vim.tbl_contains(qf_names(), "a.lua"), false)
 	eq(vim.tbl_contains(qf_names(), "b.lua"), true)
 	eq(child.lua_get([[require("agent-review")._session.base_sha]]), vim.trim(H.git(root, { "rev-parse", "HEAD" })))
+end
+
+T["auto refresh"]["moves to the first commit of a repository that had none"] = function()
+	local root = H.make_unborn_repo({ ["a.lua"] = { "return 1" }, ["b.lua"] = { "return 2" } })
+	child.lua("vim.cmd.cd(...)", { root })
+	child.lua([[require("agent-review").open()]])
+	child.lua("vim.wait(300)")
+	commit(root, { "." })
+	local head = vim.trim(H.git(root, { "rev-parse", "HEAD" }))
+	eq(wait_for(("require('agent-review')._session.base_sha == %q"):format(head)), true)
+	eq(wait_for("#require('agent-review')._session.review_files == 0"), true)
+	eq(child.lua_get([[require("agent-review")._session.label]]), "HEAD")
 end
 
 T["auto refresh"]["shows the new commit on the base side"] = function()
