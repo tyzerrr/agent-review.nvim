@@ -307,6 +307,129 @@ function M.open_float(threads, s)
 	return win
 end
 
+local function side_order(side)
+	return side == "LEFT" and 1 or 2
+end
+
+local function is_before(a, b)
+	if a.file_rank ~= b.file_rank then
+		return a.file_rank < b.file_rank
+	end
+	if a.path ~= b.path then
+		return a.path < b.path
+	end
+	if a.line ~= b.line then
+		return a.line < b.line
+	end
+	return side_order(a.side) < side_order(b.side)
+end
+
+---ジャンプ対象のコメント一覧（未解決スレッド＋下書き。解決済みと outdated は除く）。
+---ファイルはツリーの順、同じファイル内は行順（同じ行なら LEFT→RIGHT）。同一位置は1件にまとめる。
+---@param s AgentReviewSession
+---@return { file_rank: number, path: string, line: integer, start_line: integer, side: "LEFT"|"RIGHT" }[]
+function M.targets(s)
+	local out, seen = {}, {}
+	local function add(path, side, line, start_line)
+		if not (path and line) then
+			return
+		end
+		side = side == "LEFT" and "LEFT" or "RIGHT"
+		local first = start_line or line
+		local key = path .. "\0" .. side .. "\0" .. line
+		local existing = seen[key]
+		if existing then
+			existing.start_line = math.min(existing.start_line, first)
+			return
+		end
+		local entry = {
+			file_rank = s.review_index[path] or math.huge,
+			path = path,
+			line = line,
+			start_line = first,
+			side = side,
+		}
+		seen[key] = entry
+		table.insert(out, entry)
+	end
+	for _, t in ipairs(s.pr.threads or {}) do
+		if not t.resolved and not t.outdated and t.line ~= nil then
+			add(t.path, t.side, t.line, t.start_line)
+		end
+	end
+	local d = draft_of(s)
+	for _, c in ipairs(d.comments) do
+		add(c.path, c.side, c.line, c.start_line)
+	end
+	table.sort(out, is_before)
+	return out
+end
+
+---未解決コメント・下書き間をファイルを跨いでジャンプする（端で折り返す）。
+---@param s AgentReviewSession
+---@param delta integer 1 or -1
+---@param count? integer
+function M.step(s, delta, count)
+	count = math.max(count or 1, 1)
+	local entries = M.targets(s)
+	local n = #entries
+	if n == 0 then
+		vim.notify("[agent-review] no unresolved comments", vim.log.levels.INFO)
+		return
+	end
+	local cur_win = api.nvim_get_current_win()
+	local on_base = cur_win == s.left_win
+	local cur_path = s.current_rel
+	local target_idx
+	if not cur_path then
+		target_idx = delta > 0 and ((count - 1) % n + 1) or ((-count) % n + 1)
+	else
+		local cur = {
+			file_rank = s.review_index[cur_path] or math.huge,
+			path = cur_path,
+			line = api.nvim_win_get_cursor(on_base and s.left_win or s.right_win)[1],
+			side = on_base and "LEFT" or "RIGHT",
+		}
+		local inside_idx, next_idx
+		for i, e in ipairs(entries) do
+			if e.path == cur.path and e.side == cur.side and cur.line >= e.start_line and cur.line <= e.line then
+				if delta > 0 or not inside_idx then
+					inside_idx = i
+				end
+			end
+			if not next_idx and is_before(cur, e) then
+				next_idx = i
+			end
+		end
+		if inside_idx then
+			target_idx = (inside_idx - 1 + delta * count) % n + 1
+		else
+			local pivot = next_idx or (n + 1)
+			local offset = delta > 0 and (count - 1) or -count
+			target_idx = (pivot - 1 + offset) % n + 1
+		end
+	end
+
+	local target = entries[target_idx]
+	local win = target.side == "LEFT" and s.left_win or s.right_win
+	if target.path ~= s.current_rel then
+		s:show(target.path)
+	else
+		api.nvim_win_call(win, function()
+			vim.cmd("normal! m'")
+		end)
+	end
+	api.nvim_set_current_win(win)
+	local last = api.nvim_buf_line_count(api.nvim_win_get_buf(win))
+	pcall(api.nvim_win_set_cursor, win, { math.min(math.max(target.line, 1), last), 0 })
+	api.nvim_win_call(win, function()
+		vim.cmd("normal! zz")
+		if vim.wo.diff then
+			vim.cmd("syncbind")
+		end
+	end)
+end
+
 local REVIEW_STATES = {
 	APPROVED = "approved",
 	CHANGES_REQUESTED = "requested changes",
@@ -332,7 +455,7 @@ function M.open_conversation(s)
 	end, pr.threads or {})
 	vim.list_extend(lines, {
 		"",
-		("_%d review thread%s, %d unresolved_"):format(#(pr.threads or {}), #(pr.threads or {}) == 1 and "" or "s", open),
+		("_%d review thread%s, %d unresolved (`]r`/`[r` to jump)_"):format(#(pr.threads or {}), #(pr.threads or {}) == 1 and "" or "s", open),
 	})
 	local checks = pr.checks
 	if checks and #checks.items > 0 then

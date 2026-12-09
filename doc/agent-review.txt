@@ -107,6 +107,7 @@ Defaults:
           <leader>dv  toggle_viewed
           <leader>dm  toggle_mode     <leader>de  tree_focus
           <leader>dc  pr_thread       <leader>dC  pr_conversation
+          ]r          pr_next_comment [r          pr_prev_comment
           <leader>da  pr_comment (n,x) <leader>dS pr_submit
   base    q           close           <C-l> (x)   send_to_claude
   tree    <CR> o      tree_open       <Tab>       toggle_viewed
@@ -136,6 +137,8 @@ Actions and their <Plug> mappings:
   prev_hunk        <Plug>(agent-review-prev-hunk)
   pr_thread        <Plug>(agent-review-pr-thread)
   pr_conversation  <Plug>(agent-review-pr-conversation)
+  pr_next_comment  <Plug>(agent-review-pr-next-comment)
+  pr_prev_comment  <Plug>(agent-review-pr-prev-comment)
   pr_comment       <Plug>(agent-review-pr-comment)        (normal, visual)
   pr_submit        <Plug>(agent-review-pr-submit)
   toggle_viewed    <Plug>(agent-review-toggle-viewed)
@@ -238,8 +241,9 @@ the API (with an ETag). |:AgentReviewRefresh| picks up new pushes.
 Review comments are fetched with one GraphQL request. Commented lines get a
 sign and a summary line right below them (comments on removed lines on the
 base side; the other side gets blank lines so the diff stays aligned);
-<leader>dc opens the threads on the cursor line and <leader>dC shows the
-whole conversation.
+<leader>dc opens the threads on the cursor line, `]r` / `[r` jump between
+unresolved comments and drafts across files (skipping resolved and outdated
+threads), and <leader>dC shows the whole conversation.
 Comments are fetched again on refresh only when the PR changed.
 
 Viewed marks follow GitHub's per-file "Viewed" state; toggles are sent in
@@ -321,6 +325,7 @@ terminals) are reopened in the tab you return to when the review closes.
   ar.tree_focus()               -- move to the file tree / back to the diff
   ar.next_file()  ar.prev_file()
   ar.next_hunk()  ar.prev_hunk()
+  ar.pr_next_comment()  ar.pr_prev_comment()
   ar.files()      ar.hunks()
   ar.toggle_viewed()
   ar.refresh()

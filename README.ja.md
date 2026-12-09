@@ -174,6 +174,7 @@
 | base side, visual | `<C-l>` | Send the selection to Claude Code |
 | review (both sides) | `<leader>dv` | Mark the shown file as viewed / not viewed |
 | review (both sides) | `<leader>dc` / `<leader>dC` | PR: comments on the cursor line / the PR conversation |
+| review (both sides) | `]r` / `[r` | PR: next / previous unresolved review comment or draft across files |
 | review (both sides) | `<leader>da` (normal, visual) / `<leader>dS` | PR: draft a comment / submit the review |
 
 作業側（右側）では、通常のマッピングがそのまま使えます。レビューが上書きしたバッファローカルなマッピング（`]c` / `[c`など）は、レビューを閉じると元に戻ります。
@@ -240,6 +241,8 @@ vim.keymap.set("n", "<Tab>", function() require("agent-review").next_file() end)
 | `prev_hunk` | `<Plug>(agent-review-prev-hunk)` | Previous changed hunk across files (wraps around) |
 | `pr_thread` | `<Plug>(agent-review-pr-thread)` | PR: open the comment threads on the cursor line |
 | `pr_conversation` | `<Plug>(agent-review-pr-conversation)` | PR: description, reviews and comments |
+| `pr_next_comment` | `<Plug>(agent-review-pr-next-comment)` | PR: next unresolved comment or draft across files (wraps around) |
+| `pr_prev_comment` | `<Plug>(agent-review-pr-prev-comment)` | PR: previous unresolved comment or draft across files (wraps around) |
 | `pr_comment` | `<Plug>(agent-review-pr-comment)` (normal, visual) | PR: draft a comment on the line(s) |
 | `pr_submit` | `<Plug>(agent-review-pr-submit)` | PR: submit the drafted review |
 | `toggle_viewed` | `<Plug>(agent-review-toggle-viewed)` | Mark the file as viewed / not viewed (tree: the line under the cursor) |
@@ -313,6 +316,7 @@ require("telescope").load_extension("agent_review")
 
 - コメントが付いた行には、サインと、GitHubと同じく行のすぐ下に1行の要約が表示されます: `💬 bob: Why 2?  (+1)`。diffの反対側にも同じ数の空行が入るので、左右の並びはずれません。各作成者には常に同じ色が割り当てられます。削除行に対するコメントはベース（左）側に表示されます。解決済みのスレッドは薄く表示されます（`✓ resolved`）。
 - `<leader>dc`でカーソル行上のすべてのスレッドをフローティングウィンドウ（markdown、`q`で閉じる）で開きます。
+- `]r` / `[r`でファイルを跨いで次／前の未解決コメント・下書きへ直接ジャンプできます（解決済みとoutdatedはスキップし、端で折り返します。削除行へのコメントはベース側ウィンドウへフォーカスが移ります）。
 - そのウィンドウで`c`を押すと、スレッドを**Claude Code**に渡せます。会話はmarkdownファイルに書き出され、コメント対象の行とともに`@mentions`として送信されます。PRのブランチがあなたのworktreeのいずれかにチェックアウトされている場合、メンションはそのファイルを指すため、Claudeは実際のブランチを修正します。
 - `<leader>dC` / `:AgentReviewPRConversation`で、説明文、レビュー（approved / requested changes）、コメントを時系列で表示します。
 - これらはすべてPRごとに**1回**のGraphQLリクエストから取得されます（100スレッドを超える場合のみ追加リクエストが発生します）。`:AgentReviewRefresh`はPRが変化した場合のみ再度問い合わせます。それ以外の場合、PRのETagチェックは304を返すだけなので、コストはかかりません。
@@ -464,6 +468,7 @@ require("agent-review").setup({
       next_file = "]f", prev_file = "[f", next_hunk = "]c", prev_hunk = "[c", toggle_viewed = "<leader>dv",
       toggle_mode = "<leader>dm", tree_focus = "<leader>de",
       pr_thread = "<leader>dc", pr_conversation = "<leader>dC", pr_comment = "<leader>da", pr_submit = "<leader>dS",
+      pr_next_comment = "]r", pr_prev_comment = "[r",
     },
     base = { close = "q", send_to_claude = "<C-l>" },
     tree = { tree_open = { "<CR>", "o" }, toggle_viewed = "<Tab>", toggle_mode = "m", refresh = "R", close = "q" },
@@ -531,6 +536,7 @@ ar.toggle_mode()            -- uncommitted <-> whole branch
 ar.tree_focus()             -- move to the file tree / back to the diff
 ar.next_file() / ar.prev_file()
 ar.next_hunk() / ar.prev_hunk() -- jump across hunks in all changed files
+ar.pr_next_comment() / ar.pr_prev_comment() -- jump across unresolved PR comments and drafts
 ar.files() / ar.hunks()     -- pickers
 ar.toggle_viewed()          -- mark the file as viewed / not viewed
 ar.refresh()
