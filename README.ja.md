@@ -168,7 +168,7 @@
 | tree | `j` / `k`, `<CR>` / `o`, `<Tab>`, `m`, `R`, `q` | See [ファイルツリー](#ファイルツリー) |
 | review (both sides) | `<leader>de` | Move to the file tree / back to the diff |
 | review (both sides) | `<leader>dm` | Switch between uncommitted changes and the whole branch |
-| review (both sides) | `]f` / `[f` | Next / previous changed file |
+| review (both sides) | `]f` / `[f` | Next / previous changed file (at its first change) |
 | review (both sides) | `]c` / `[c` | Next / previous changed hunk across files (wraps around, accepts a count) |
 | base side | `q` | Close the review |
 | base side, visual | `<C-l>` | Send the selection to Claude Code |

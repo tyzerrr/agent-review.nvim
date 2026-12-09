@@ -174,6 +174,35 @@ T["hunk jump"]["]c outside the review tab falls back to the global mapping"] = f
 	eq(child.lua_get("_G.global_c"), 1)
 end
 
+T["file step"] = MiniTest.new_set()
+
+T["file step"]["]f and [f land on the first changed line of the target file"] = function()
+	local root = setup_multi_hunk_repo()
+	child.lua([[require("agent-review").open()]])
+	-- a.lua から ]f → b.lua の最初の変更行 (2行目)
+	child.type_keys("]f")
+	eq(right_pos(), { root .. "/b.lua", 2 })
+	-- b.lua から [f → a.lua の最初の変更行 (3行目)
+	child.type_keys("[f")
+	eq(right_pos(), { root .. "/a.lua", 3 })
+	-- 削除ファイル d.lua へ移ってもエラーにならず 1行目に揃う
+	child.type_keys("[f")
+	eq(right_pos(), { "agent-review://deleted/d.lua", 1 })
+end
+
+T["file step"]["]f from the base window aligns the base cursor to the first change"] = function()
+	local root = setup_multi_hunk_repo()
+	child.lua([[require("agent-review").open()]])
+	child.lua([[vim.api.nvim_set_current_win(require("agent-review")._session.left_win)]])
+	child.type_keys("]f")
+	eq(right_name(), root .. "/b.lua")
+	eq(child.lua_get([[vim.api.nvim_get_current_win() == require("agent-review")._session.left_win]]), true)
+	eq(child.lua_get([[vim.api.nvim_win_get_cursor(require("agent-review")._session.left_win)[1] ]]), 2)
+	child.type_keys("[f")
+	eq(right_name(), root .. "/a.lua")
+	eq(child.lua_get([[vim.api.nvim_win_get_cursor(require("agent-review")._session.left_win)[1] ]]), 3)
+end
+
 T["fallthrough"] = MiniTest.new_set()
 
 T["fallthrough"]["]f outside the review tab falls back to the global mapping"] = function()
