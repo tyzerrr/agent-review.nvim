@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "ja-JP"
+reviews:
+  profile: "chill"
+  high_level_summary: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!assets/*.jpg"
+    - "!assets/*.mp4"
+    - "!doc/tags"
+  path_instructions:
+    - path: "**/*.lua"
+      instructions: |
+        - コメントは日本語で、原則 WHY のみを書く方針。コードを読めば分かる WHAT のコメントを増やす提案はしないこと。
+        - モックは外部依存（claudecode / claudecode.terminal、GitHub 代役の tests/fixtures/gh）のみとし、内部実装の過度なモック化を勧めないこと。git は一時ディレクトリに本物のリポジトリを作って検証する方針。
+    - path: "lua/**/*.lua"
+      instructions: |
+        - Neovim 0.12+ 向け。ウィンドウ設定は他のウィンドウへ漏れないよう nvim_set_option_value(..., { win = win, scope = "local" }) を使う。
+        - autocmd・ウィンドウ・バッファの後始末（close 時の augroup 削除、fs_event の unwatch、タイマー停止）に漏れがないか確認すること。
+        - gh / git は vim.system で非同期に呼ぶ。UI 操作をコールバックから直接行わず vim.schedule を挟んでいるかを見る。
+        - macOS と Linux（CI は ubuntu）で fs_event の recursive 対応が異なる点に注意すること。
+    - path: "tests/**/*"
+      instructions: |
+        - テストの検証内容を弱める変更がないか確認すること。固定の sleep に頼りすぎてフレーキーにならないかも見る。
