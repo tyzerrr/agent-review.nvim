@@ -90,7 +90,7 @@
 
 1. エージェントに何かファイルを編集させます。
 2. `<leader>dr`（または`:AgentReview`）を押します。新しいタブが開き、左から変更ファイルのツリー、ベース、作業ツリーが並びます。
-3. ツリーで`j`/`k`を押してファイルをたどると、差分が切り替わります。`<CR>`で差分へ移ります。差分側では`]f`/`[f`で次／前のファイルへ移れます。
+3. ツリーで`j`/`k`を押してファイルをたどると、差分が切り替わります。`<CR>`で差分へ移ります。差分側では`]c`/`[c`でファイルを跨いで次／前の変更箇所（ハンク）へ、`]f`/`[f`で次／前のファイルへ移れます。
 4. いつも通りナビゲーションします: `gd`、`gr`、`<C-o>`、`<leader>dl`。ベース側はそれに追従します。
 5. ツリーで`m`を押すと、未コミットの変更だけでなくブランチ全体を見られます。
 6. もう一度`<leader>dr`（またはツリーかベースウィンドウで`q`）を押すとレビューが閉じます。
@@ -169,14 +169,14 @@
 | review (both sides) | `<leader>de` | Move to the file tree / back to the diff |
 | review (both sides) | `<leader>dm` | Switch between uncommitted changes and the whole branch |
 | review (both sides) | `]f` / `[f` | Next / previous changed file |
+| review (both sides) | `]c` / `[c` | Next / previous changed hunk across files (wraps around, accepts a count) |
 | base side | `q` | Close the review |
 | base side, visual | `<C-l>` | Send the selection to Claude Code |
 | review (both sides) | `<leader>dv` | Mark the shown file as viewed / not viewed |
 | review (both sides) | `<leader>dc` / `<leader>dC` | PR: comments on the cursor line / the PR conversation |
 | review (both sides) | `<leader>da` (normal, visual) / `<leader>dS` | PR: draft a comment / submit the review |
 
-組み込みの差分モーションも使えます: `]c` / `[c`（次/前のハンク）。
-作業側（右側）では、通常のマッピングがそのまま使えます。レビューが上書きしたバッファローカルなマッピングは、レビューを閉じると元に戻ります。
+作業側（右側）では、通常のマッピングがそのまま使えます。レビューが上書きしたバッファローカルなマッピング（`]c` / `[c`など）は、レビューを閉じると元に戻ります。
 レビュータブの外では、これらのキーはagent-reviewがない場合と同じ動作をします。グローバルマッピングがあればそれが使われ、なければ組み込みコマンドが使われます。
 
 ### カスタマイズ
@@ -236,6 +236,8 @@ vim.keymap.set("n", "<Tab>", function() require("agent-review").next_file() end)
 | `pr_list` | `<Plug>(agent-review-pr-list)` | GitHub pull requests |
 | `next_file` | `<Plug>(agent-review-next-file)` | Next changed file |
 | `prev_file` | `<Plug>(agent-review-prev-file)` | Previous changed file |
+| `next_hunk` | `<Plug>(agent-review-next-hunk)` | Next changed hunk across files (wraps around) |
+| `prev_hunk` | `<Plug>(agent-review-prev-hunk)` | Previous changed hunk across files (wraps around) |
 | `pr_thread` | `<Plug>(agent-review-pr-thread)` | PR: open the comment threads on the cursor line |
 | `pr_conversation` | `<Plug>(agent-review-pr-conversation)` | PR: description, reviews and comments |
 | `pr_comment` | `<Plug>(agent-review-pr-comment)` (normal, visual) | PR: draft a comment on the line(s) |
@@ -459,7 +461,7 @@ require("agent-review").setup({
   keymaps = {
     global = { toggle = "<leader>dr", open_rev = "<leader>dR", files = "<leader>dl", hunks = "<leader>dh" },
     review = {
-      next_file = "]f", prev_file = "[f", toggle_viewed = "<leader>dv",
+      next_file = "]f", prev_file = "[f", next_hunk = "]c", prev_hunk = "[c", toggle_viewed = "<leader>dv",
       toggle_mode = "<leader>dm", tree_focus = "<leader>de",
       pr_thread = "<leader>dc", pr_conversation = "<leader>dC", pr_comment = "<leader>da", pr_submit = "<leader>dS",
     },
@@ -528,6 +530,7 @@ ar.open_branch(branch?)     -- review the whole branch since it left the main br
 ar.toggle_mode()            -- uncommitted <-> whole branch
 ar.tree_focus()             -- move to the file tree / back to the diff
 ar.next_file() / ar.prev_file()
+ar.next_hunk() / ar.prev_hunk() -- jump across hunks in all changed files
 ar.files() / ar.hunks()     -- pickers
 ar.toggle_viewed()          -- mark the file as viewed / not viewed
 ar.refresh()

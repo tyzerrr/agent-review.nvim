@@ -73,6 +73,20 @@ M.actions = {
 		end,
 		plug = "prev-file",
 	},
+	next_hunk = {
+		desc = "Next changed hunk (across files)",
+		fn = function()
+			ar().next_hunk()
+		end,
+		plug = "next-hunk",
+	},
+	prev_hunk = {
+		desc = "Previous changed hunk (across files)",
+		fn = function()
+			ar().prev_hunk()
+		end,
+		plug = "prev-hunk",
+	},
 	pr_thread = {
 		desc = "PR: comments on this line",
 		fn = function()

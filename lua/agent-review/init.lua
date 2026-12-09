@@ -247,6 +247,14 @@ M.prev_file = with_session(function(s)
 	s:step(-1)
 end)
 
+M.next_hunk = with_session(function(s, count)
+	s:step_hunk(1, count or vim.v.count1)
+end)
+
+M.prev_hunk = with_session(function(s, count)
+	s:step_hunk(-1, count or vim.v.count1)
+end)
+
 ---レビュー済みの印を切り替える。ツリーならカーソル行のファイル（またはフォルダ内の全ファイル）、diffの窓なら表示中のファイル。
 function M.toggle_viewed()
 	local s = active()

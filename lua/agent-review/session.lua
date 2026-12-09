@@ -1,3 +1,4 @@
+local changes = require("agent-review.changes")
 local config = require("agent-review.config")
 local git = require("agent-review.git")
 local highlight = require("agent-review.highlight")
@@ -442,6 +443,90 @@ function Session:step(delta)
 		next_idx = delta > 0 and 1 or n
 	end
 	self:show(self.review_files[next_idx].path)
+end
+
+local function clamp_line(win, lnum)
+	local last = api.nvim_buf_line_count(api.nvim_win_get_buf(win))
+	return math.min(math.max(lnum or 1, 1), last)
+end
+
+---全変更ファイルのハンクを順番に並べ、現在のカーソル位置から delta * count 分だけ移動する（端で折り返す）。
+---@param delta integer 1 or -1
+---@param count? integer
+function Session:step_hunk(delta, count)
+	count = math.max(count or 1, 1)
+	self:refresh_files()
+	if #self.review_files == 0 then
+		vim.notify("[agent-review] no changed files", vim.log.levels.INFO)
+		return
+	end
+	local list = changes.collect(self.root, self.base_sha, self.review_files, self.base_cache)
+	local entries = {}
+	for file_idx, c in ipairs(list) do
+		for _, h in ipairs(c.hunks) do
+			table.insert(entries, {
+				file_idx = file_idx,
+				path = c.file.path,
+				lnum = math.max(h.work_start, 1),
+				end_lnum = math.max(h.work_start + math.max(h.work_count, 1) - 1, 1),
+				base_lnum = math.max(h.base_start, 1),
+				base_end_lnum = math.max(h.base_start + math.max(h.base_count, 1) - 1, 1),
+			})
+		end
+	end
+	local n = #entries
+	if n == 0 then
+		vim.notify("[agent-review] no changed hunks", vim.log.levels.INFO)
+		return
+	end
+
+	local cur_win = api.nvim_get_current_win()
+	local on_base = cur_win == self.left_win
+	local cur_file_idx = self.current_rel and self.review_index[self.current_rel]
+	local target_idx
+	if not cur_file_idx then
+		target_idx = delta > 0 and ((count - 1) % n + 1) or ((-count) % n + 1)
+	else
+		local cur_line = api.nvim_win_get_cursor(on_base and self.left_win or self.right_win)[1]
+		local inside_idx, next_idx
+		for i, e in ipairs(entries) do
+			local s_line = on_base and e.base_lnum or e.lnum
+			local e_line = on_base and e.base_end_lnum or e.end_lnum
+			if e.file_idx == cur_file_idx and cur_line >= s_line and cur_line <= e_line then
+				if delta > 0 or not inside_idx then
+					inside_idx = i
+				end
+			end
+			if not next_idx and (e.file_idx > cur_file_idx or (e.file_idx == cur_file_idx and s_line > cur_line)) then
+				next_idx = i
+			end
+		end
+		if inside_idx then
+			target_idx = (inside_idx - 1 + delta * count) % n + 1
+		else
+			local pivot = next_idx or (n + 1)
+			local offset = delta > 0 and (count - 1) or -count
+			target_idx = (pivot - 1 + offset) % n + 1
+		end
+	end
+
+	local target = entries[target_idx]
+	local focus_win = on_base and self.left_win or self.right_win
+	if target.path ~= self.current_rel then
+		self:show(target.path)
+	else
+		api.nvim_win_call(focus_win, function()
+			vim.cmd("normal! m'")
+		end)
+	end
+	pcall(api.nvim_win_set_cursor, self.right_win, { clamp_line(self.right_win, target.lnum), 0 })
+	pcall(api.nvim_win_set_cursor, self.left_win, { clamp_line(self.left_win, target.base_lnum), 0 })
+	api.nvim_win_call(focus_win, function()
+		vim.cmd("normal! zz")
+		if vim.wo.diff then
+			vim.cmd("syncbind")
+		end
+	end)
 end
 
 function Session:pick()

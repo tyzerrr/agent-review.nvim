@@ -93,7 +93,7 @@ Commands and `<Plug>` mappings work without `setup()`; the default global keymap
 
 1. Let your agent edit some files.
 2. Press `<leader>dr` (or `:AgentReview`). A new tab opens: the changed files on the left, then the base, then the working tree.
-3. Walk the files in the tree with `j`/`k` (the diff follows), or press `<CR>` to jump into the diff. From the diff, `]f`/`[f` go to the next/previous file.
+3. Walk the files in the tree with `j`/`k` (the diff follows), or press `<CR>` to jump into the diff. From the diff, `]c`/`[c` jump across every changed hunk (crossing files) and `]f`/`[f` go to the next/previous file.
 4. Navigate as you normally would: `gd`, `gr`, `<C-o>`, `<leader>dl`, and the base side keeps up.
 5. Press `m` in the tree to see the whole branch instead of only what isn't committed yet.
 6. Press `<leader>dr` again (or `q` in the tree or the base window) to close the review.
@@ -172,14 +172,14 @@ The two modes refresh differently when the agent commits:
 | review (both sides) | `<leader>de` | Move to the file tree / back to the diff |
 | review (both sides) | `<leader>dm` | Switch between uncommitted changes and the whole branch |
 | review (both sides) | `]f` / `[f` | Next / previous changed file |
+| review (both sides) | `]c` / `[c` | Next / previous changed hunk across files (wraps around, accepts a count) |
 | base side | `q` | Close the review |
 | base side, visual | `<C-l>` | Send the selection to Claude Code |
 | review (both sides) | `<leader>dv` | Mark the shown file as viewed / not viewed |
 | review (both sides) | `<leader>dc` / `<leader>dC` | PR: comments on the cursor line / the PR conversation |
 | review (both sides) | `<leader>da` (normal, visual) / `<leader>dS` | PR: draft a comment / submit the review |
 
-Built-in diff motions also work: `]c` / `[c` (next / previous hunk).
-On the working side, your normal mappings stay in place. Buffer-local mappings that the review replaces are restored when it closes.
+On the working side, your normal mappings stay in place. Buffer-local mappings that the review replaces (such as `]c` / `[c`) are restored when it closes.
 Outside the review tab, these keys do what they would do without agent-review: your global mapping if you have one, otherwise the built-in command.
 
 ### Customizing
@@ -239,6 +239,8 @@ vim.keymap.set("n", "<Tab>", function() require("agent-review").next_file() end)
 | `pr_list` | `<Plug>(agent-review-pr-list)` | GitHub pull requests |
 | `next_file` | `<Plug>(agent-review-next-file)` | Next changed file |
 | `prev_file` | `<Plug>(agent-review-prev-file)` | Previous changed file |
+| `next_hunk` | `<Plug>(agent-review-next-hunk)` | Next changed hunk across files (wraps around) |
+| `prev_hunk` | `<Plug>(agent-review-prev-hunk)` | Previous changed hunk across files (wraps around) |
 | `pr_thread` | `<Plug>(agent-review-pr-thread)` | PR: open the comment threads on the cursor line |
 | `pr_conversation` | `<Plug>(agent-review-pr-conversation)` | PR: description, reviews and comments |
 | `pr_comment` | `<Plug>(agent-review-pr-comment)` (normal, visual) | PR: draft a comment on the line(s) |
@@ -462,7 +464,7 @@ require("agent-review").setup({
   keymaps = {
     global = { toggle = "<leader>dr", open_rev = "<leader>dR", files = "<leader>dl", hunks = "<leader>dh" },
     review = {
-      next_file = "]f", prev_file = "[f", toggle_viewed = "<leader>dv",
+      next_file = "]f", prev_file = "[f", next_hunk = "]c", prev_hunk = "[c", toggle_viewed = "<leader>dv",
       toggle_mode = "<leader>dm", tree_focus = "<leader>de",
       pr_thread = "<leader>dc", pr_conversation = "<leader>dC", pr_comment = "<leader>da", pr_submit = "<leader>dS",
     },
@@ -531,6 +533,7 @@ ar.open_branch(branch?)     -- review the whole branch since it left the main br
 ar.toggle_mode()            -- uncommitted <-> whole branch
 ar.tree_focus()             -- move to the file tree / back to the diff
 ar.next_file() / ar.prev_file()
+ar.next_hunk() / ar.prev_hunk() -- jump across hunks in all changed files
 ar.files() / ar.hunks()     -- pickers
 ar.toggle_viewed()          -- mark the file as viewed / not viewed
 ar.refresh()

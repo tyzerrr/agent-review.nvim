@@ -103,6 +103,7 @@ Defaults:
           <leader>dl  files           <leader>dh  hunks
           <leader>dp  pr_list
   review  ]f          next_file       [f          prev_file
+          ]c          next_hunk       [c          prev_hunk
           <leader>dv  toggle_viewed
           <leader>dm  toggle_mode     <leader>de  tree_focus
           <leader>dc  pr_thread       <leader>dC  pr_conversation
@@ -131,6 +132,8 @@ Actions and their <Plug> mappings:
   pr_list          <Plug>(agent-review-pr-list)
   next_file        <Plug>(agent-review-next-file)
   prev_file        <Plug>(agent-review-prev-file)
+  next_hunk        <Plug>(agent-review-next-hunk)
+  prev_hunk        <Plug>(agent-review-prev-hunk)
   pr_thread        <Plug>(agent-review-pr-thread)
   pr_conversation  <Plug>(agent-review-pr-conversation)
   pr_comment       <Plug>(agent-review-pr-comment)        (normal, visual)
@@ -164,6 +167,7 @@ Actions and their <Plug> mappings:
       global = { toggle = "<leader>dr", open_rev = "<leader>dR",
                  files = "<leader>dl", hunks = "<leader>dh" },
       review = { next_file = "]f", prev_file = "[f",
+                 next_hunk = "]c", prev_hunk = "[c",
                  toggle_viewed = "<leader>dv",
                  toggle_mode = "<leader>dm", tree_focus = "<leader>de" },
       base = { close = "q", send_to_claude = "<C-l>" },
@@ -316,6 +320,7 @@ terminals) are reopened in the tab you return to when the review closes.
   ar.toggle_mode()              -- uncommitted <-> whole branch
   ar.tree_focus()               -- move to the file tree / back to the diff
   ar.next_file()  ar.prev_file()
+  ar.next_hunk()  ar.prev_hunk()
   ar.files()      ar.hunks()
   ar.toggle_viewed()
   ar.refresh()
