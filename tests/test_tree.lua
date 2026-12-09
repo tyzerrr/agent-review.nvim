@@ -68,7 +68,7 @@ end
 
 T["layout"] = MiniTest.new_set()
 
-T["layout"]["opens a file tree on the left of the diff, without quickfix"] = function()
+T["layout"]["opens a file tree on the left of the diff"] = function()
 	setup_repo()
 	open()
 	eq(tree_lines(), { "▾ lua/", "    x.lua", "    y.lua", "  a.lua", "  del.lua", "  new.lua" })
@@ -76,11 +76,9 @@ T["layout"]["opens a file tree on the left of the diff, without quickfix"] = fun
 		local s = require("agent-review")._session
 		local function col(w) return vim.api.nvim_win_get_position(w)[2] end
 		local wins = vim.api.nvim_tabpage_list_wins(0)
-		local qf = vim.tbl_filter(function(w) return vim.fn.getwininfo(w)[1].quickfix == 1 end, wins)
 		return {
 			order = col(s.tree_win) < col(s.left_win) and col(s.left_win) < col(s.right_win),
 			n_wins = #wins,
-			qf = #qf,
 			fixed = vim.wo[s.tree_win].winfixwidth,
 			width = vim.api.nvim_win_get_width(s.tree_win),
 			ft = vim.bo[vim.api.nvim_win_get_buf(s.tree_win)].filetype,
@@ -88,7 +86,6 @@ T["layout"]["opens a file tree on the left of the diff, without quickfix"] = fun
 	]])
 	eq(layout.order, true)
 	eq(layout.n_wins, 3)
-	eq(layout.qf, 0)
 	eq(layout.fixed, true)
 	eq(layout.width, 32)
 	eq(layout.ft, "agent-review-tree")
@@ -111,13 +108,6 @@ T["layout"]["]f follows the order of the tree"] = function()
 	child.lua([[require("agent-review").prev_file()]])
 	child.lua([[require("agent-review").prev_file()]])
 	eq(right_name(), root .. "/lua/x.lua")
-end
-
-T["layout"]["the quickfix list can still be turned on"] = function()
-	setup_repo()
-	child.lua([[require("agent-review").setup({ quickfix = { auto = true } })]])
-	open()
-	eq(child.lua_get("#vim.fn.getqflist()"), 5)
 end
 
 T["layout"]["the tree can be turned off"] = function()

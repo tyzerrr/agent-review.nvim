@@ -1,6 +1,6 @@
 local H = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
-local child = H.new_child({ quickfix = true })
+local child = H.new_child()
 
 local fx, state_dir, gh_dir
 
@@ -61,12 +61,10 @@ local function state()
 			local buf = vim.api.nvim_win_get_buf(win)
 			return { name = vim.api.nvim_buf_get_name(buf), lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false), diff = vim.wo[win].diff, winbar = vim.wo[win].winbar }
 		end
-		local qf = vim.fn.getqflist({ title = 1, items = 1 })
 		return {
 			left = info(s.left_win),
 			right = info(s.right_win),
-			qf_title = qf.title,
-			qf = vim.tbl_map(function(i) return i.module ~= "" and i.module or vim.fn.fnamemodify(vim.api.nvim_buf_get_name(i.bufnr), ":t") end, qf.items),
+			files = vim.tbl_map(function(f) return f.path end, s.review_files),
 			pr = s.pr and { number = s.pr.meta.number, head = s.pr.head } or vim.NIL,
 			tab_is_current = vim.api.nvim_get_current_tabpage() == s.tab,
 		}
@@ -88,12 +86,9 @@ T[":AgentReviewPR <number> opens the PR in the review layout"] = function()
 	eq(st.right.lines, { "package app", "func A() int { return 2 }" })
 	eq(st.left.lines, { "package app", "func A() int { return 1 }" })
 	eq(st.right.diff, true)
-	eq(st.qf_title, "Agent Review: PR #7")
 	-- PRの分岐後に main で変わった util.go は含まれない
-	eq(st.qf, { "app.go", "gone.go", "long.go", "new.go" })
+	eq(st.files, { "app.go", "gone.go", "long.go", "new.go" })
 	eq(st.left.winbar:find("PR #7", 1, true) ~= nil, true)
-	-- PRのコードは state ディレクトリにあるので、quickfix にはリポジトリからの相対パスを出す
-	eq(child.lua_get([[vim.tbl_map(function(i) return i.module end, vim.fn.getqflist())]]), { "app.go", "gone.go", "long.go", "new.go" })
 end
 
 T["the base window follows the working window inside the PR checkout"] = function()

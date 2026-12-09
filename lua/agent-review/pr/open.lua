@@ -63,9 +63,6 @@ function M.load_comments(s)
 		pr.threads, pr.conversation, pr.pr_id, pr.checks = data.threads, data.conversation, data.pr_id, data.checks
 		s.status_text = M.checks_label(data.checks)
 		local viewed_changed = data.viewed and require("agent-review.pr.review").apply_remote_viewed(s, data.viewed)
-		if s.qf_id and (viewed_changed or s.qf_mode == "comments") then
-			s:update_quickfix()
-		end
 		if viewed_changed then
 			require("agent-review.tree_view").render(s)
 		end

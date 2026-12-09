@@ -49,15 +49,6 @@ end, { desc = "Pick a changed file" })
 cmd("AgentReviewHunks", function()
 	require("agent-review").hunks()
 end, { desc = "Pick a changed hunk" })
-cmd("AgentReviewQuickfix", function(o)
-	require("agent-review").quickfix(o.args ~= "" and o.args or nil)
-end, {
-	nargs = "?",
-	complete = function()
-		return { "files", "hunks", "comments" }
-	end,
-	desc = "Send changed files, hunks or PR review comments to the quickfix list",
-})
 cmd("AgentReviewPR", function(o)
 	require("agent-review").pr_list(o.args ~= "" and o.args or nil)
 end, {

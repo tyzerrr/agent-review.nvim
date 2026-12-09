@@ -191,7 +191,6 @@ T["readme"]["the customizing example from README works"] = function()
 				next_file = { "]f", "<Tab>" },
 				prev_file = { "[f", "<S-Tab>" },
 				refresh = "<leader>du",
-				quickfix_hunks = "<leader>dq",
 				copy_base_path = {
 					"<leader>dy",
 					function(session)
@@ -210,13 +209,11 @@ T["readme"]["the customizing example from README works"] = function()
 	eq(has_map("<leader>dR"), false)
 	eq(has_map("<F7>"), true)
 	child.type_keys(" gr")
-	for _, lhs in ipairs({ "<Tab>", "<S-Tab>", "<leader>du", "<leader>dq", "<leader>dy" }) do
+	for _, lhs in ipairs({ "<Tab>", "<S-Tab>", "<leader>du", "<leader>dy" }) do
 		eq({ lhs, has_map(lhs, "n", true) }, { lhs, true })
 	end
 	child.type_keys(" dy")
 	eq(child.fn.getreg("a"):match(" @ %x+$") ~= nil, true)
-	child.type_keys(" dq")
-	eq(child.lua_get([[vim.fn.getqflist({ title = 1 }).title]]), "Agent Review: HEAD (hunks)")
 	child.lua([[vim.api.nvim_set_current_win(require("agent-review")._session.left_win)]])
 	child.type_keys("<Esc>")
 	child.lua("vim.wait(50)")

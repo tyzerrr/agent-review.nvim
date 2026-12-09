@@ -1,4 +1,3 @@
-local changes = require("agent-review.changes")
 local config = require("agent-review.config")
 local git = require("agent-review.git")
 local highlight = require("agent-review.highlight")
@@ -16,10 +15,10 @@ local SCHEME = "agent-review://"
 ---@field root string
 ---@field base string ユーザーが指定したrev（ブランチモードなら分岐元のブランチ）
 ---@field mode? "working"|"branch"|"rev" working: 未commitの変更（HEADと比較）/ branch: 分岐元との merge-base と比較 / rev: 指定したrev
----@field label string winbarやquickfixに出す比較元の名前（PRなら "PR #12"）
+---@field label string winbarに出す比較元の名前（PRなら "PR #12"）
 ---@field base_sha string 比較元のコミット。auto_refresh.follow_base ならbaseが指す先に追従する。
 ---@field files AgentReviewFile[] baseとの差分がある全ファイル（gdで開いたテストのdiffにも使う）
----@field review_files AgentReviewFile[] レビュー対象（tests.hide ならテストを除く）。quickfix・]f・ピッカーが使う
+---@field review_files AgentReviewFile[] レビュー対象（tests.hide ならテストを除く）。ツリー・]f・ピッカーが使う
 ---@field tab integer
 ---@field left_win integer
 ---@field right_win integer
@@ -92,9 +91,6 @@ function Session:refresh_files()
 	end
 	self:prune_viewed()
 	if signature(self.review_files) .. self:viewed_signature() ~= before then
-		if self.qf_id then
-			self:update_quickfix()
-		end
 		tree_view.render(self)
 	end
 end
@@ -133,7 +129,7 @@ function Session:is_viewed(rel)
 	return rel ~= nil and self.viewed[rel] ~= nil
 end
 
----印を付ける／外す（quickfix等の表示は呼び出し側で更新する）。
+---印を付ける／外す（ツリー等の表示は呼び出し側で更新する）。
 function Session:set_viewed(rel, on)
 	if on then
 		self.viewed[rel] = viewed.fingerprints(self.root, { rel })[rel]
@@ -148,104 +144,10 @@ function Session:toggle_viewed(rel)
 	self:viewed_changed()
 end
 
----印の付け外しを quickfix・ツリー・winbar に反映する。
+---印の付け外しをツリー・winbar に反映する。
 function Session:viewed_changed()
 	tree_view.render(self)
-	if self.qf_id then
-		self:update_quickfix()
-	end
 	self:sync()
-end
-
-function Session:qf_list_alive()
-	return self.qf_id and vim.fn.getqflist({ id = self.qf_id }).id == self.qf_id
-end
-
----@param mode? "files"|"hunks"
----@param opts? { resolve_deleted?: boolean }
-function Session:update_quickfix(mode, opts)
-	mode = mode or self.qf_mode or config.options.quickfix.mode
-	self.qf_mode = mode
-	local resolve = (opts or {}).resolve_deleted ~= false
-			and function(f)
-				if f.status == "D" then
-					return self:deleted_buffer(f.path)
-				end
-			end
-		or nil
-	local what
-	if mode == "comments" then
-		what = {
-			title = "Agent Review: " .. self.label .. " (comments)",
-			items = (self.pr and self.pr.threads) and require("agent-review.pr.threads").qf_items(self) or {},
-			context = { agent_review = true },
-		}
-	else
-		local list = changes.collect(self.root, self.base_sha, self.review_files, self.base_cache)
-		local n_viewed = #vim.tbl_filter(function(f)
-			return self:is_viewed(f.path)
-		end, self.review_files)
-		local title = "Agent Review: " .. self.label .. (mode == "hunks" and " (hunks)" or "")
-		if n_viewed > 0 then
-			title = title .. (" (%d/%d viewed)"):format(n_viewed, #self.review_files)
-		end
-		if self.hidden_tests > 0 then
-			title = title .. (" (%d test file%s hidden)"):format(self.hidden_tests, self.hidden_tests == 1 and "" or "s")
-		end
-		what = {
-			title = title,
-			items = changes.qf_items(self.root, list, mode, resolve, n_viewed > 0 and function(path)
-				return self:is_viewed(path)
-			end or nil),
-			context = { agent_review = true },
-		}
-	end
-	if self:qf_list_alive() then
-		-- 印を付けた時などにquickfix窓のカーソルが選択位置へ飛ばないよう、置き換え後に戻す。
-		local qf_win = vim.fn.getqflist({ id = self.qf_id, winid = 0 }).winid
-		local qf_cursor = qf_win ~= 0 and api.nvim_win_get_cursor(qf_win) or nil
-		-- "r"で置き換えると選択位置が先頭に戻るため、同じファイル（hunksなら同じ行も）の項目を選び直す。
-		local old = vim.fn.getqflist({ id = self.qf_id, idx = 0, items = 1 })
-		local cur = old.items[old.idx]
-		what.id = self.qf_id
-		vim.fn.setqflist({}, "r", what)
-		if cur then
-			local new_idx
-			local items = vim.fn.getqflist({ id = self.qf_id, items = 1 }).items
-			for i, item in ipairs(items) do
-				if item.bufnr == cur.bufnr then
-					new_idx = new_idx or i
-					if item.lnum == cur.lnum then
-						new_idx = i
-						break
-					end
-				end
-			end
-			-- 選んでいたファイルがcommit等で消えたら、同じ位置にある次の項目を選ぶ。
-			new_idx = new_idx or (#items > 0 and math.min(old.idx, #items) or nil)
-			if new_idx then
-				vim.fn.setqflist({}, "a", { id = self.qf_id, idx = new_idx })
-			end
-		end
-		if qf_cursor and api.nvim_win_is_valid(qf_win) then
-			pcall(api.nvim_win_set_cursor, qf_win, qf_cursor)
-		end
-	else
-		vim.fn.setqflist({}, " ", what)
-		self.qf_id = vim.fn.getqflist({ id = 0 }).id
-	end
-end
-
-function Session:open_quickfix_window()
-	if not self:valid() then
-		return
-	end
-	local cur = api.nvim_get_current_win()
-	api.nvim_set_current_win(self.right_win)
-	vim.cmd("botright copen " .. config.options.quickfix.height)
-	if api.nvim_win_is_valid(cur) then
-		api.nvim_set_current_win(cur)
-	end
 end
 
 ---@return AgentReviewFile|nil
@@ -518,21 +420,11 @@ function Session:show(rel)
 	self:sync()
 end
 
----見ていたファイルが一覧から消えた時の移り先を出す。quickfixがあればその選択項目、
----無ければ一覧で同じ位置にある（=次の）ファイル。
+---見ていたファイルが一覧から消えた時の移り先を出す。一覧で同じ位置にある（=次の）ファイル。
 ---@param old_idx? integer 消える前の一覧での位置
-function Session:show_qf_selection(old_idx)
-	local item
-	if self:qf_list_alive() then
-		local info = vim.fn.getqflist({ id = self.qf_id, idx = 0, items = 1 })
-		item = info.items[info.idx]
-	end
+function Session:show_fallback(old_idx)
 	local fallback = self.review_files[math.min(old_idx or 1, #self.review_files)]
-	local rel = item and self:rel_path(item.bufnr) or fallback.path
-	self:show(rel)
-	if item then
-		pcall(api.nvim_win_set_cursor, self.right_win, { math.max(item.lnum, 1), 0 })
-	end
+	self:show(fallback.path)
 end
 
 function Session:step(delta)
@@ -561,7 +453,7 @@ function Session:pick_hunks()
 end
 
 ---左窓（base）やツリーの窓に実ファイルが開かれたら右窓へ移す。
----telescopeやquickfixは「直前の窓」に開くため、左窓から操作すると左に入ってしまう。
+---telescopeや:eは「直前の窓」に開くため、左窓から操作すると左に入ってしまう。
 ---@param win? integer 既定は左窓
 function Session:redirect_from_left(win)
 	win = win or self.left_win
@@ -595,26 +487,6 @@ function Session:redirect_from_left(win)
 	self:sync()
 end
 
----右窓に開かれたbaseのバッファを左へ移し、右には同じファイルの作業ツリー側を出す。
-function Session:redirect_base_from_right()
-	if not self:valid() then
-		return
-	end
-	local buf = api.nvim_win_get_buf(self.right_win)
-	local rel = vim.b[buf].agent_review_path
-	if vim.b[buf].agent_review_side ~= "base" or not rel then
-		return
-	end
-	local line = api.nvim_win_get_cursor(self.right_win)[1]
-	self:show(rel)
-	if api.nvim_win_get_buf(self.left_win) == buf then
-		pcall(api.nvim_win_set_cursor, self.left_win, { line, 0 })
-		api.nvim_win_call(self.left_win, function()
-			vim.cmd("normal! zz")
-		end)
-	end
-end
-
 -- 既存のバッファローカルマッピングを退避してから上書きし、終了時に戻す。
 function Session:buf_map(buf, mode, lhs, rhs, desc)
 	if not lhs or lhs == "" then
@@ -629,7 +501,7 @@ function Session:buf_map(buf, mode, lhs, rhs, desc)
 	vim.keymap.set(mode, lhs, rhs, { buffer = buf, desc = desc, nowait = true })
 end
 
----@param side "base"|"work"|"quickfix"
+---@param side "base"|"work"|"tree"
 function Session:apply_buffer_maps(buf, side)
 	for _, spec in ipairs(keymaps.buffer_specs(config.options.keymaps, side)) do
 		for _, lhs in ipairs(spec.lhs) do
@@ -658,14 +530,6 @@ end
 function Session:map_tree_buffer(buf)
 	self.saved_maps[buf] = self.saved_maps[buf] or {}
 	self:apply_buffer_maps(buf, "tree")
-end
-
-function Session:map_quickfix_buffer(buf)
-	if self.saved_maps[buf] then
-		return
-	end
-	self.saved_maps[buf] = {}
-	self:apply_buffer_maps(buf, "quickfix")
 end
 
 function Session:map_base_buffer(buf)
@@ -704,13 +568,6 @@ function Session:open(initial_rel)
 		require("agent-review.resize").equalize(self)
 	end
 	self:show(initial_rel)
-	local qf = config.options.quickfix
-	if qf.auto then
-		self:update_quickfix()
-		if qf.open then
-			self:open_quickfix_window()
-		end
-	end
 	require("agent-review.claude").bring_terminal(self)
 
 	if
@@ -730,15 +587,6 @@ function Session:attach_autocmds()
 		nested = true,
 		callback = function()
 			local cur_buf = api.nvim_get_current_buf()
-			if
-				vim.bo[cur_buf].buftype == "quickfix"
-				and self:valid()
-				and api.nvim_get_current_tabpage() == self.tab
-			then
-				-- 一覧を見ながら]q/[qを押すことが多いので、quickfix窓でもレビューのキーを使えるようにする。
-				self:map_quickfix_buffer(cur_buf)
-				return
-			end
 			if self:valid() and self.tree_win and api.nvim_get_current_win() == self.tree_win then
 				if cur_buf ~= self.tree_buf and not self.syncing then
 					local win = self.tree_win
@@ -759,14 +607,6 @@ function Session:attach_autocmds()
 			end
 			if self:valid() and api.nvim_get_current_win() == self.right_win then
 				local buf = api.nvim_win_get_buf(self.right_win)
-				if vim.b[buf].agent_review_side == "base" and vim.b[buf].agent_review_path and not self.syncing then
-					-- quickfixから比較元側のコメントへ飛ぶと、baseのバッファが右窓に開く。
-					-- 開いた側がカーソルを置いてから、右に作業ツリー側・左にbaseを並べ直す。
-					vim.schedule(function()
-						self:redirect_base_from_right()
-					end)
-					return
-				end
 				if buf ~= self.synced_buf or self.current_rel == nil then
 					self.synced_buf = buf
 					self:sync()
@@ -837,11 +677,14 @@ function Session:watch()
 	-- recursiveはmacOS/Windowsのみ。Linuxでは直下しか監視できないので下のautocmdで補う。
 	local function watch_dir(path, on_change)
 		local handle = vim.uv.new_fs_event()
-		if handle and handle:start(path, { recursive = true }, function(err, filename)
-			if not err then
-				on_change(filename)
-			end
-		end) then
+		if
+			handle
+			and handle:start(path, { recursive = true }, function(err, filename)
+				if not err then
+					on_change(filename)
+				end
+			end)
+		then
 			table.insert(self.fs_watchers, handle)
 		elseif handle then
 			handle:close()
@@ -1046,11 +889,6 @@ function Session:close()
 				pcall(api.nvim_win_close, self.left_win, true)
 			end
 		end
-	end
-
-	if self:qf_list_alive() and next(self.deleted_bufs) then
-		-- 削除ファイル用のバッファを消すとエントリが壊れるので、パス指定に戻しておく。
-		pcall(self.update_quickfix, self, self.qf_mode, { resolve_deleted = false })
 	end
 
 	local scratch = vim.list_extend(vim.tbl_values(self.base_bufs), vim.tbl_values(self.deleted_bufs))

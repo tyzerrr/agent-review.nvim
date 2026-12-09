@@ -73,27 +73,6 @@ M.actions = {
 		end,
 		plug = "prev-file",
 	},
-	qf_next = {
-		desc = "Next quickfix entry (wraps around)",
-		fn = function()
-			ar().qf_next()
-		end,
-		plug = "qf-next",
-	},
-	qf_prev = {
-		desc = "Previous quickfix entry (wraps around)",
-		fn = function()
-			ar().qf_prev()
-		end,
-		plug = "qf-prev",
-	},
-	qf_open = {
-		desc = "Open the quickfix entry under the cursor in the review",
-		fn = function()
-			return ar().qf_open()
-		end,
-		plug = "qf-open",
-	},
 	pr_thread = {
 		desc = "PR: comments on this line",
 		fn = function()
@@ -164,20 +143,6 @@ M.actions = {
 			ar().refresh()
 		end,
 		plug = "refresh",
-	},
-	quickfix_files = {
-		desc = "Quickfix: changed files",
-		fn = function()
-			ar().quickfix("files")
-		end,
-		plug = "quickfix-files",
-	},
-	quickfix_hunks = {
-		desc = "Quickfix: changed hunks",
-		fn = function()
-			ar().quickfix("hunks")
-		end,
-		plug = "quickfix-hunks",
 	},
 	send_to_claude = {
 		desc = "Send base selection to Claude",
@@ -321,7 +286,7 @@ function M.fallthrough(mode, lhs)
 end
 
 ---レビュータブ内のバッファへ設定するキーの一覧。
----@param side "base"|"work"|"quickfix"|"tree"
+---@param side "base"|"work"|"tree"
 ---@return { mode: string|string[], lhs: string[], fn: function, desc: string }[]
 function M.buffer_specs(km, side)
 	if not km then

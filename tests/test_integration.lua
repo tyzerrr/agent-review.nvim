@@ -266,13 +266,10 @@ T["other windows"]["review-owned windows are not carried over"] = function()
 	H.write(root, "a.lua", { "y" })
 	child.lua("vim.cmd.cd(...)", { root })
 	child.lua([[require("agent-review").open()]])
-	child.cmd("AgentReviewQuickfix")
-	eq(child.lua_get([[vim.fn.getqflist({ winid = 0 }).winid ~= 0]]), true)
 	eq(child.lua_get([[vim.fn.bufwinid("agent-review://tree") ~= -1]]), true)
 	child.lua([[require("agent-review").close()]])
 	child.lua("vim.wait(100)")
 	eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 1)
-	eq(child.lua_get([[vim.fn.getqflist({ winid = 0 }).winid]]), 0)
 end
 
 return T

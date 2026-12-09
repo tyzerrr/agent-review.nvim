@@ -282,44 +282,6 @@ T["thread"]["<leader>dc on a line without comments says so"] = function()
 	eq(child.lua_get("_G.msgs[#_G.msgs][1]"):find("no comments", 1, true) ~= nil, true)
 end
 
-T["quickfix"] = MiniTest.new_set()
-
-T["quickfix"][":AgentReviewQuickfix comments lists threads, unresolved first"] = function()
-	open_pr()
-	child.cmd("AgentReviewQuickfix comments")
-	local qf = child.lua([[
-		local info = vim.fn.getqflist({ title = 1, items = 1 })
-		return { title = info.title, texts = vim.tbl_map(function(i) return i.text end, info.items), lnums = vim.tbl_map(function(i) return i.lnum end, info.items) }
-	]])
-	eq(qf.title, "Agent Review: PR #7 (comments)")
-	eq(#qf.texts, 4)
-	eq(qf.texts[1]:find("bob", 1, true) ~= nil and qf.texts[1]:find("Why 2?", 1, true) ~= nil, true)
-	eq(qf.texts[2]:find("carol", 1, true) ~= nil, true)
-	eq(qf.texts[3]:find("outdated", 1, true) ~= nil, true)
-	eq(qf.texts[4]:find("resolved", 1, true) ~= nil, true)
-	eq(qf.lnums, { 2, 4, 9, 2 })
-end
-
-T["quickfix"]["<CR> on a base-side thread shows the file with the base at that line"] = function()
-	open_pr()
-	child.cmd("AgentReviewQuickfix comments")
-	child.lua([[vim.api.nvim_set_current_win(vim.fn.getqflist({ winid = 0 }).winid)
-		vim.api.nvim_win_set_cursor(0, { 2, 0 })]])
-	child.type_keys("<CR>")
-	child.lua("vim.wait(100)")
-	local st = child.lua([[
-		local s = require("agent-review")._session
-		return {
-			right = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(s.right_win)),
-			left_side = vim.b[vim.api.nvim_win_get_buf(s.left_win)].agent_review_side,
-			left_cursor = vim.api.nvim_win_get_cursor(s.left_win)[1],
-		}
-	]])
-	eq(st.right, "agent-review://deleted/gone.go")
-	eq(st.left_side, "base")
-	eq(st.left_cursor, 4)
-end
-
 T["conversation"] = MiniTest.new_set()
 
 T["conversation"][":AgentReviewPRConversation shows the description and the timeline"] = function()
@@ -342,12 +304,6 @@ T["conversation"]["q closes it and returns to the review"] = function()
 	child.cmd("AgentReviewPRConversation")
 	child.type_keys("q")
 	eq(child.lua_get([[vim.api.nvim_get_current_win() == require("agent-review")._session.right_win]]), true)
-end
-
-T["quickfix"]["comment entries show paths relative to the repository"] = function()
-	open_pr()
-	child.cmd("AgentReviewQuickfix comments")
-	eq(child.lua_get([[vim.tbl_map(function(i) return i.module end, vim.fn.getqflist())]]), { "app.go", "gone.go", "app.go", "new.go" })
 end
 
 T["refresh"] = MiniTest.new_set()

@@ -34,9 +34,6 @@ end
 
 local function refresh_view(s)
 	require("agent-review.pr.threads").annotate(s)
-	if s.qf_mode == "comments" and s.qf_id then
-		s:update_quickfix()
-	end
 end
 
 local function split(body)
