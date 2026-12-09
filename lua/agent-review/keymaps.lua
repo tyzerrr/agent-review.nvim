@@ -116,6 +116,20 @@ M.actions = {
 		end,
 		plug = "pr-conversation",
 	},
+	pr_next_comment = {
+		desc = "PR: next unresolved comment",
+		fn = function()
+			ar().pr_next_comment()
+		end,
+		plug = "pr-next-comment",
+	},
+	pr_prev_comment = {
+		desc = "PR: previous unresolved comment",
+		fn = function()
+			ar().pr_prev_comment()
+		end,
+		plug = "pr-prev-comment",
+	},
 	toggle_viewed = {
 		desc = "Toggle viewed (reviewed) mark",
 		fn = function()

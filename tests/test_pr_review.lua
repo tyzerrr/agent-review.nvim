@@ -292,6 +292,32 @@ T["thread"]["r in the thread window drafts a reply and R toggles resolving"] = f
 	eq(m[1].text:find("draft reply", 1, true) ~= nil, true)
 end
 
+T["jump"] = MiniTest.new_set()
+
+T["jump"]["]r and [r include drafted comments alongside unresolved threads"] = function()
+	open_pr()
+	show("new.go")
+	focus("right", 2)
+	child.type_keys(" da")
+	write_compose({ "draft here" })
+	-- new.go:2 (draft) から ]r → 折り返して app.go:2 (T1) へ
+	child.type_keys("]r")
+	eq(
+		child.lua([[local s = require("agent-review")._session
+			local w = vim.api.nvim_get_current_win()
+			return { s.current_rel, w == s.right_win and "RIGHT" or "LEFT", vim.api.nvim_win_get_cursor(w)[1] }]]),
+		{ "app.go", "RIGHT", 2 }
+	)
+	-- app.go:2 から ]r → new.go:2 (draft) へ
+	child.type_keys("]r")
+	eq(
+		child.lua([[local s = require("agent-review")._session
+			local w = vim.api.nvim_get_current_win()
+			return { s.current_rel, w == s.right_win and "RIGHT" or "LEFT", vim.api.nvim_win_get_cursor(w)[1] }]]),
+		{ "new.go", "RIGHT", 2 }
+	)
+end
+
 T["submit"] = MiniTest.new_set()
 
 local function draft_everything()

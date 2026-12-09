@@ -342,6 +342,15 @@ M.pr_conversation = with_pr(function(s)
 	require("agent-review.pr.threads").open_conversation(s)
 end)
 
+---未解決のレビューコメントまたは下書きへ移動する（端で折り返す）。
+M.pr_next_comment = with_pr(function(s, count)
+	require("agent-review.pr.threads").step(s, 1, count or vim.v.count1)
+end)
+
+M.pr_prev_comment = with_pr(function(s, count)
+	require("agent-review.pr.threads").step(s, -1, count or vim.v.count1)
+end)
+
 ---GitHubのPR一覧を開く。番号（"123" / "#123"）ならそのPRを直接レビューする。
 ---@param arg? string pr.presets の名前かPR番号。nil なら pr.lists
 function M.pr_list(arg)

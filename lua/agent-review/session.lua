@@ -428,6 +428,22 @@ function Session:show_fallback(old_idx)
 	self:show(fallback.path)
 end
 
+local function clamp_line(win, lnum)
+	local last = api.nvim_buf_line_count(api.nvim_win_get_buf(win))
+	return math.min(math.max(lnum or 1, 1), last)
+end
+
+function Session:focus_lines(work_lnum, base_lnum, focus_win)
+	pcall(api.nvim_win_set_cursor, self.right_win, { clamp_line(self.right_win, work_lnum), 0 })
+	pcall(api.nvim_win_set_cursor, self.left_win, { clamp_line(self.left_win, base_lnum), 0 })
+	api.nvim_win_call(focus_win or self.right_win, function()
+		vim.cmd("normal! zz")
+		if vim.wo.diff then
+			vim.cmd("syncbind")
+		end
+	end)
+end
+
 function Session:step(delta)
 	self:refresh_files()
 	local n = #self.review_files
@@ -442,12 +458,14 @@ function Session:step(delta)
 	else
 		next_idx = delta > 0 and 1 or n
 	end
-	self:show(self.review_files[next_idx].path)
-end
-
-local function clamp_line(win, lnum)
-	local last = api.nvim_buf_line_count(api.nvim_win_get_buf(win))
-	return math.min(math.max(lnum or 1, 1), last)
+	local file = self.review_files[next_idx]
+	self:show(file.path)
+	local change = changes.compute(self.root, self.base_sha, file, self.base_cache)
+	local first = change.hunks[1]
+	local work_lnum = first and math.max(first.work_start, 1) or 1
+	local base_lnum = first and math.max(first.base_start, 1) or 1
+	local focus_win = api.nvim_get_current_win() == self.left_win and self.left_win or self.right_win
+	self:focus_lines(work_lnum, base_lnum, focus_win)
 end
 
 ---全変更ファイルのハンクを順番に並べ、現在のカーソル位置から delta * count 分だけ移動する（端で折り返す）。
@@ -519,14 +537,7 @@ function Session:step_hunk(delta, count)
 			vim.cmd("normal! m'")
 		end)
 	end
-	pcall(api.nvim_win_set_cursor, self.right_win, { clamp_line(self.right_win, target.lnum), 0 })
-	pcall(api.nvim_win_set_cursor, self.left_win, { clamp_line(self.left_win, target.base_lnum), 0 })
-	api.nvim_win_call(focus_win, function()
-		vim.cmd("normal! zz")
-		if vim.wo.diff then
-			vim.cmd("syncbind")
-		end
-	end)
+	self:focus_lines(target.lnum, target.base_lnum, focus_win)
 end
 
 function Session:pick()
