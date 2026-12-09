@@ -65,9 +65,7 @@ end
 T["hunk jump"]["]c and [c jump across hunks and cross file boundaries with wrap-around"] = function()
 	local root = setup_multi_hunk_repo()
 	child.lua([[require("agent-review").open()]])
-	-- a.lua の1行目から開始
-	eq(right_pos(), { root .. "/a.lua", 1 })
-	child.type_keys("]c")
+	-- 開いた直後に a.lua の最初のハンク (3行目) にカーソルが合う
 	eq(right_pos(), { root .. "/a.lua", 3 })
 	child.type_keys("]c")
 	eq(right_pos(), { root .. "/a.lua", 9 })

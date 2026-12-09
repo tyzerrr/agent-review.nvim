@@ -91,6 +91,15 @@ T["open"]["starts on the first changed file when current buffer is unchanged"] =
 	eq(state().right.name, root .. "/a.lua")
 end
 
+T["open"]["places the cursor on the first changed hunk"] = function()
+	local root = H.make_repo({ ["a.lua"] = { "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8" } })
+	H.write(root, "a.lua", { "l1", "l2", "l3", "l4", "l5", "L6", "l7", "l8" })
+	child.lua("vim.cmd.cd(...)", { root })
+	child.lua([[require("agent-review").open()]])
+	eq(child.lua_get([[vim.api.nvim_win_get_cursor(require("agent-review")._session.right_win)[1] ]]), 6)
+	eq(child.lua_get([[vim.api.nvim_win_get_cursor(require("agent-review")._session.left_win)[1] ]]), 6)
+end
+
 T["open"]["colors base side red and working side green"] = function()
 	setup_repo()
 	child.lua([[require("agent-review").open()]])

@@ -431,6 +431,7 @@ M.toggle_mode = with_session(function(s)
 	if #s.review_files > 0 and not s:in_review(s.current_rel) then
 		-- 新しいモードで変更の無いファイルを見続けても仕方ないので、先頭のファイルへ移る。
 		s:show(s.review_files[1].path)
+		s:focus_first_hunk(s.review_files[1].path)
 	end
 end)
 
