@@ -49,7 +49,6 @@
 - 🌳 **両側でのシンタックスハイライト**: ベース側でもtree-sitterが有効になりますが、LSPの診断は表示されません
 - 🌲 **ファイルツリー**: 変更されたファイルを画面左にVS Codeのエクスプローラー風のツリーで表示し、ファイルごとにステータスと`+追加 -削除`行数を出します。`j`/`k`でたどると差分が切り替わります
 - 🌿 **未コミットだけ／ブランチ全体**: まだコミットしていない変更だけを見るか、ブランチが`main`から分かれてからの変更すべて（コミット済みも含む）を見るかを`m`で切り替えられます
-- 📋 **Quickfix連携**（任意）: 変更されたファイル（またはハンク）ごとにquickfixリストへ登録され、`]q`でレビュー全体を巡回し、両端で折り返します
 - ✅ **既読マーク**: GitHubのプルリクエストの「Viewed」チェックボックスのように、ファイルをレビュー済みとしてマークできます。エージェントがそのファイルを再び変更すると、マークは自動的に外れます
 - 🧪 **実装のみのレビュー**: テストファイル（Go、JS/TS、Python、Lua、Rustの慣習に基づく）をレビュー対象から外すオプションがあります
 - 🔄 **自動更新**: エージェントがファイルを編集・作成・リバート・コミットすると、ツリー・バッファ・差分が自動的に更新されるため、レビューを開き直す必要はありません
@@ -170,18 +169,15 @@
 | review (both sides) | `<leader>de` | Move to the file tree / back to the diff |
 | review (both sides) | `<leader>dm` | Switch between uncommitted changes and the whole branch |
 | review (both sides) | `]f` / `[f` | Next / previous changed file |
-| review (both sides + quickfix) | `]q` / `[q` | Next / previous quickfix entry, wrapping around at the ends |
 | base side | `q` | Close the review |
 | base side, visual | `<C-l>` | Send the selection to Claude Code |
 | review (both sides) | `<leader>dv` | Mark the shown file as viewed / not viewed |
 | review (both sides) | `<leader>dc` / `<leader>dC` | PR: comments on the cursor line / the PR conversation |
 | review (both sides) | `<leader>da` (normal, visual) / `<leader>dS` | PR: draft a comment / submit the review |
-| quickfix window | `<Tab>` | Mark the file under the cursor as viewed / not viewed |
-| quickfix window | `<CR>` | Open the entry under the cursor in the review (even if another plugin maps `<CR>` globally) |
 
 組み込みの差分モーションも使えます: `]c` / `[c`（次/前のハンク）。
 作業側（右側）では、通常のマッピングがそのまま使えます。レビューが上書きしたバッファローカルなマッピングは、レビューを閉じると元に戻ります。
-レビュータブの外や、agent-reviewが作成していないquickfixリストでは、これらのキーはagent-reviewがない場合と同じ動作をします。グローバルマッピングがあればそれが使われ（例えばflash.nvimの`<CR>`）、なければ組み込みコマンドが使われます。
+レビュータブの外では、これらのキーはagent-reviewがない場合と同じ動作をします。グローバルマッピングがあればそれが使われ、なければ組み込みコマンドが使われます。
 
 ### カスタマイズ
 
@@ -201,7 +197,6 @@ require("agent-review").setup({
       prev_file = { "[f", "<S-Tab>" },
       -- any action can be put in any scope
       refresh = "<leader>du",
-      quickfix_hunks = "<leader>dq",
       -- custom action: { key, function(session) ... end, desc = ..., mode = ... }
       copy_base_path = {
         "<leader>dy",
@@ -214,9 +209,6 @@ require("agent-review").setup({
     base = {
       close = { "q", "<Esc>" },
       send_to_claude = "<C-l>",
-    },
-    quickfix = {
-      qf_open = { "<CR>", "o" },
     },
   },
 })
@@ -244,21 +236,16 @@ vim.keymap.set("n", "<Tab>", function() require("agent-review").next_file() end)
 | `pr_list` | `<Plug>(agent-review-pr-list)` | GitHub pull requests |
 | `next_file` | `<Plug>(agent-review-next-file)` | Next changed file |
 | `prev_file` | `<Plug>(agent-review-prev-file)` | Previous changed file |
-| `qf_next` | `<Plug>(agent-review-qf-next)` | Next quickfix entry; after the last one, go back to the first |
-| `qf_prev` | `<Plug>(agent-review-qf-prev)` | Previous quickfix entry; before the first one, go to the last |
 | `pr_thread` | `<Plug>(agent-review-pr-thread)` | PR: open the comment threads on the cursor line |
 | `pr_conversation` | `<Plug>(agent-review-pr-conversation)` | PR: description, reviews and comments |
 | `pr_comment` | `<Plug>(agent-review-pr-comment)` (normal, visual) | PR: draft a comment on the line(s) |
 | `pr_submit` | `<Plug>(agent-review-pr-submit)` | PR: submit the drafted review |
-| `toggle_viewed` | `<Plug>(agent-review-toggle-viewed)` | Mark the file as viewed / not viewed (tree / quickfix: the line under the cursor) |
+| `toggle_viewed` | `<Plug>(agent-review-toggle-viewed)` | Mark the file as viewed / not viewed (tree: the line under the cursor) |
 | `toggle_mode` | `<Plug>(agent-review-toggle-mode)` | Switch between uncommitted changes and the whole branch |
 | `open_branch` | `<Plug>(agent-review-open-branch)` | Open the review in branch mode |
 | `tree_open` | `<Plug>(agent-review-tree-open)` | Tree: open the file under the cursor in the diff, or fold / unfold the folder |
 | `tree_focus` | `<Plug>(agent-review-tree-focus)` | Move to the file tree (opening it if closed), or back to the diff |
-| `qf_open` | `<Plug>(agent-review-qf-open)` | Open the review quickfix entry under the cursor in the working window |
 | `refresh` | `<Plug>(agent-review-refresh)` | Reload the changed files and the diff |
-| `quickfix_files` | `<Plug>(agent-review-quickfix-files)` | Quickfix: one entry per file |
-| `quickfix_hunks` | `<Plug>(agent-review-quickfix-hunks)` | Quickfix: one entry per hunk |
 | `send_to_claude` | `<Plug>(agent-review-send-to-claude)` (visual) | Send the base selection to Claude Code |
 
 </details>
@@ -279,7 +266,6 @@ vim.keymap.set("n", "<Tab>", function() require("agent-review").next_file() end)
 | `:AgentReviewPRConversation` | Show the PR's description, reviews and comments |
 | `:AgentReviewPRSubmit [approve\|request_changes\|comment]` | Send the drafted comments, replies and resolves in one request |
 | `:AgentReviewHunks` | Pick a changed hunk |
-| `:AgentReviewQuickfix [files\|hunks\|comments]` | Rebuild the quickfix list and open it (`comments`: PR review threads) |
 | `:AgentReviewRefresh` | Reload the changed files and buffers now (normally done for you, see `auto_refresh`) |
 
 ## Telescope
@@ -298,23 +284,6 @@ require("telescope").load_extension("agent_review")
 プレビューには作業ツリーのコードがtree-sitterハイライト付きで表示されます。追加行は緑で、削除行は赤でインライン表示され、**それぞれ独自のシンタックスハイライト**が付きます。
 どちらのピッカーもレビューを開かずに使えます。エントリを選ぶと、その位置からレビューが開きます。
 エントリは`filename`/`lnum`を持つため、Telescopeの`<C-q>`（quickfixへ送る）も使えます。
-
-## Quickfix
-
-デフォルトではファイルツリーがquickfixリストの代わりになります。`quickfix = { auto = true }`を設定するとレビューを開いた時にquickfixリスト（`Agent Review: HEAD`）にも登録され、`:AgentReviewQuickfix`でいつでも作れます。
-
-```
-internal/format/legacy.go|1 col 1| deleted   +0 -8
-internal/service/normalize.go|1 col 1| renamed   +0 -0  (from internal/service/util.go)
-internal/service/user.go|3 col 1| modified  +16 -3
-```
-
-- 各エントリは最初の変更行を指します。
-- `:AgentReviewQuickfix hunks`で1ハンク1エントリの表示に切り替えられ、`]q`でレビュー内のすべての変更を巡回できます。
-- quickfixウィンドウでの`<CR>`は、他のプラグイン（flash.nvimなど）が`<CR>`をグローバルにマップしていても、カーソル下のエントリをワーキングウィンドウで開きます。他のquickfixリストでは、あなた自身の`<CR>`がそのまま動作します。
-- レビューウィンドウとquickfixウィンドウでは、`]q` / `[q`は端で折り返します。最後のエントリの次は最初に戻り、最初のエントリの前は最後に戻ります。カウント指定も使えます（`3]q`）。
-- 更新時は新しいリストを積み上げるのではなく同じリストを更新し、選択中のエントリも維持されます。
-- ベースウィンドウにフォーカスがある状態でquickfix、Telescope、`:e`から開かれたファイルは、自動的にワーキングウィンドウへ移動するため、レイアウトが崩れることはありません。
 
 ## Claude Code連携
 
@@ -344,12 +313,11 @@ internal/service/user.go|3 col 1| modified  +16 -3
 - `<leader>dc`でカーソル行上のすべてのスレッドをフローティングウィンドウ（markdown、`q`で閉じる）で開きます。
 - そのウィンドウで`c`を押すと、スレッドを**Claude Code**に渡せます。会話はmarkdownファイルに書き出され、コメント対象の行とともに`@mentions`として送信されます。PRのブランチがあなたのworktreeのいずれかにチェックアウトされている場合、メンションはそのファイルを指すため、Claudeは実際のブランチを修正します。
 - `<leader>dC` / `:AgentReviewPRConversation`で、説明文、レビュー（approved / requested changes）、コメントを時系列で表示します。
-- `:AgentReviewQuickfix comments`は、すべてのスレッドを一覧表示します。未解決のスレッドが最初に、続いてoutdated（古いコミットへのコメントで、GitHub同様に行には配置されないもの）、最後に解決済みのスレッドが表示されます。削除行に関するコメントで`<CR>`を押すと、ベース側がその行にスクロールされた状態でファイルが開きます。
 - これらはすべてPRごとに**1回**のGraphQLリクエストから取得されます（100スレッドを超える場合のみ追加リクエストが発生します）。`:AgentReviewRefresh`はPRが変化した場合のみ再度問い合わせます。それ以外の場合、PRのETagチェックは304を返すだけなので、コストはかかりません。
 
 ### 既読マークとCI
 
-- 既読マーク（`<leader>dv`、quickfixの`<Tab>`）はGitHubのファイル単位の「Viewed」チェックボックスと同期します。github.com上でマークしたファイルはNeovim上でも既読として表示され、既読後に変更されたファイルは既読として表示されません。Neovim上でトグルしたマークは、`:AgentReviewPRSubmit`の実行時、またはレビューを閉じたときに1回のリクエストでまとめて送信されます。トグルごとに1回呼び出すわけではありません。
+- 既読マーク（`<leader>dv`、ツリーの`<Tab>`）はGitHubのファイル単位の「Viewed」チェックボックスと同期します。github.com上でマークしたファイルはNeovim上でも既読として表示され、既読後に変更されたファイルは既読として表示されません。Neovim上でトグルしたマークは、`:AgentReviewPRSubmit`の実行時、またはレビューを閉じたときに1回のリクエストでまとめて送信されます。トグルごとに1回呼び出すわけではありません。
 - ベース側のwinbarにはPRのheadのCI状態（`✓ CI`、`✗ CI failed`、`… CI running`）が表示され、PRの会話にはすべてのチェックがリンク付きで一覧表示されます。
 - どちらもコメント取得のリクエストに相乗りするため、追加のAPI呼び出しは発生しません。
 
@@ -359,7 +327,7 @@ internal/service/user.go|3 col 1| modified  +16 -3
 
 - `<leader>da`でカーソル行、またはビジュアルモードで選択した行にコメントします。右側ではPRのコードに対してコメントし、左側では削除された側にコメントします。小さなmarkdownウィンドウが開きます: `:w`（または`<C-s>`）でドラフトを保存し、`q`でキャンセルします。同じ行で再度実行するとドラフトを編集でき、空の状態で保存するとドラフトは削除されます。GitHubは差分に表示されている行（変更箇所とその前後3行）へのコメントしか受け付けないため、それ以外の行は即座に拒否されます。
 - スレッドウィンドウ（`<leader>dc`）内では: `r`で返信をドラフトし、`R`でスレッドの解決状態をトグルします。
-- ドラフトはインラインで表示されます（`📝 draft: …`、`📝 draft reply`、`(will resolve)`）。また`:AgentReviewQuickfix comments`の先頭にも表示されます。
+- ドラフトはインラインで表示されます（`📝 draft: …`、`📝 draft reply`、`(will resolve)`）。
 - `:AgentReviewPRSubmit approve` / `request_changes` / `comment`（または`<leader>dS`）でレビューの概要を入力するウィンドウが開きます。`:w`で、ドラフトしたすべてのコメント、返信、解決操作をまとめてレビューとして送信します。verdict（評価）を指定しない場合、ドラフトしたコメントは「Comment」レビューとして送信され、返信・解決のみの場合はそのまま送信されます。
 - GitHubが一部を拒否した場合（例えば自分自身のPRを承認できない場合）、通った部分はドラフトから削除され、残りはドラフトに残るため、修正して再度送信できます。
 
@@ -413,14 +381,14 @@ require("agent-review").setup({
 
 GitHubのプルリクエストの「Viewed」チェックボックスのように、各ファイルをレビュー済みとしてマークできます。
 
-- ツリー（またはquickfixウィンドウ）での`<Tab>`はカーソル下のファイル（フォルダなら中のファイルすべて）をトグルし、差分ウィンドウでの`<leader>dv`は表示中のファイルをトグルします。
-- マークされたファイルはツリーで`✓`付きで薄く表示され、ツリーのwinbarに進捗（`3/8 viewed`）、差分のwinbarに`✓ viewed`と表示されます。quickfixでも`✓`が付き、タイトルに進捗が出ます。
+- ツリーでの`<Tab>`はカーソル下のファイル（フォルダなら中のファイルすべて）をトグルし、差分ウィンドウでの`<leader>dv`は表示中のファイルをトグルします。
+- マークされたファイルはツリーで`✓`付きで薄く表示され、ツリーのwinbarに進捗（`3/8 viewed`）、差分のwinbarに`✓ viewed`と表示されます。
 - マークはファイルの内容を記憶します。エージェントがそのファイルを再び変更すると、マークは外れるため、変更された部分だけを読み直せます。
 - マークは`.git/agent-review/viewed.json`（worktreeごと）に保存され、レビューを閉じて再度開いても保持されます。
 
 ## 実装のみのレビュー
 
-多くの場合、見たいのはエージェントが書いた実装であり、書いたすべてのテストではありません。`tests.hide = true`を設定すると、テストファイルがツリー、quickfix、`]f`/`[f`、ピッカー、`[i/n]`カウントから除外されます。ツリーのwinbarには除外された件数が表示されます（`4 tests hidden`）。自分で開いたテストファイル（例えば`gd`経由）には、それでも差分が表示されます。
+多くの場合、見たいのはエージェントが書いた実装であり、書いたすべてのテストではありません。`tests.hide = true`を設定すると、テストファイルがツリー、`]f`/`[f`、ピッカー、`[i/n]`カウントから除外されます。ツリーのwinbarには除外された件数が表示されます（`4 tests hidden`）。自分で開いたテストファイル（例えば`gd`経由）には、それでも差分が表示されます。
 
 組み込みパターン:
 
@@ -444,9 +412,9 @@ require("agent-review").setup({
 
 レビューが開いている間、リポジトリはファイル変更を監視されます（`.git/`は無視されます）。エージェントがファイルを書き込むと、短いデバウンスの後にレビューが更新されます。
 
-- 新しい変更はツリー（とquickfix）に追加されて行数も更新され、リバートされたファイルは除外されます。
+- 新しい変更はツリーに追加されて行数も更新され、リバートされたファイルは除外されます。
 - コミット後は、デフォルト（未コミット）のモードではベースが新しいコミットに移動するため、コミットされたファイルはレビューから外れます。[ブランチモード](#ブランチモード)ではファイルは残り、ステータスが更新されます。これは`git worktree`を使ったチェックアウト（refがワーキングディレクトリの外にある場合）でも動作します。
-- 現在表示中のファイルが除外された場合（コミットまたはリバートされた場合）、両方のウィンドウはリスト内の次のファイル（quickfixを使っている場合はquickfixが選んでいるエントリ）に移動します。あなた自身が開いた、もともとリストに含まれていなかったファイル（例えば`gd`経由）は画面に残ります。何も残っていない場合は両方のウィンドウがクリアされ（winbarには「no changes」と表示されます）、レビューは開いたままになります。次にエージェントが変更を加えると、そこに自動的に表示されます。
+- 現在表示中のファイルが除外された場合（コミットまたはリバートされた場合）、両方のウィンドウはリスト内の次のファイルに移動します。あなた自身が開いた、もともとリストに含まれていなかったファイル（例えば`gd`経由）は画面に残ります。何も残っていない場合は両方のウィンドウがクリアされ（winbarには「no changes」と表示されます）、レビューは開いたままになります。次にエージェントが変更を加えると、そこに自動的に表示されます。
 - ディスク上で変更されたバッファは再読み込みされ（`:checktime`）、差分も再計算されます。
 - `FocusGained`時と、ターミナルを離れたとき（`TermLeave`）にも更新されます。Linuxではファイル監視がトップレベルディレクトリのみをカバーするため、これらのイベントがその隙間を埋めます。
 
@@ -478,14 +446,8 @@ require("agent-review").setup({
     base = nil,           -- branch mode compares with this branch; nil: origin/HEAD, origin/main, origin/master, main, master
     remote = "origin",
   },
-  quickfix = {
-    auto = false,         -- fill the quickfix list when the review opens
-    open = true,          -- open the quickfix window in the review tab
-    height = 8,
-    mode = "files",       -- "files" | "hunks"
-  },
   tests = {
-    hide = false,         -- true: leave test files out of quickfix, ]f/[f and the pickers
+    hide = false,         -- true: leave test files out of the tree, ]f/[f and the pickers
     patterns = nil,       -- replace the built-in test file patterns (Lua patterns)
     extra_patterns = {},  -- add to the built-in patterns
   },
@@ -497,13 +459,12 @@ require("agent-review").setup({
   keymaps = {
     global = { toggle = "<leader>dr", open_rev = "<leader>dR", files = "<leader>dl", hunks = "<leader>dh" },
     review = {
-      next_file = "]f", prev_file = "[f", qf_next = "]q", qf_prev = "[q", toggle_viewed = "<leader>dv",
+      next_file = "]f", prev_file = "[f", toggle_viewed = "<leader>dv",
       toggle_mode = "<leader>dm", tree_focus = "<leader>de",
       pr_thread = "<leader>dc", pr_conversation = "<leader>dC", pr_comment = "<leader>da", pr_submit = "<leader>dS",
     },
     base = { close = "q", send_to_claude = "<C-l>" },
     tree = { tree_open = { "<CR>", "o" }, toggle_viewed = "<Tab>", toggle_mode = "m", refresh = "R", close = "q" },
-    quickfix = { qf_open = "<CR>", toggle_viewed = "<Tab>" }, -- only in the review tab's quickfix window
   },
   pr = {
     gh = "gh",            -- GitHub CLI
@@ -568,8 +529,6 @@ ar.toggle_mode()            -- uncommitted <-> whole branch
 ar.tree_focus()             -- move to the file tree / back to the diff
 ar.next_file() / ar.prev_file()
 ar.files() / ar.hunks()     -- pickers
-ar.quickfix("files" | "hunks")
-ar.qf_next() / ar.qf_prev() -- quickfix, wrapping around
 ar.toggle_viewed()          -- mark the file as viewed / not viewed
 ar.refresh()
 ```
@@ -604,13 +563,7 @@ vim.api.nvim_create_autocmd("User", {
 <details>
 <summary>レビューを開いた後にエージェントがさらにファイルを変更した</summary>
 
-`]f`、ピッカー、quickfixリストは自動的に新しいファイルを検知します。`:AgentReviewRefresh`を実行すると、カウントが更新され、変更されたバッファも再読み込みされます。
-</details>
-
-<details>
-<summary>ツリーの代わりにquickfixリストを使えますか？</summary>
-
-使えます。`tree = { enabled = false }, quickfix = { auto = true }`で以前のレイアウトになります。`quickfix = { open = false }`ならウィンドウを開かずにリストだけを作ります。
+`]f`とピッカーは自動的に新しいファイルを検知します。`:AgentReviewRefresh`を実行すると、カウントが更新され、変更されたバッファも再読み込みされます。
 </details>
 
 <details>

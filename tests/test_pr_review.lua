@@ -292,20 +292,6 @@ T["thread"]["r in the thread window drafts a reply and R toggles resolving"] = f
 	eq(m[1].text:find("draft reply", 1, true) ~= nil, true)
 end
 
-T["quickfix"] = MiniTest.new_set()
-
-T["quickfix"]["draft comments are listed with the threads"] = function()
-	open_pr()
-	show("new.go")
-	focus("right", 2)
-	child.type_keys(" da")
-	write_compose({ "draft here" })
-	child.cmd("AgentReviewQuickfix comments")
-	local texts = child.lua_get([[vim.tbl_map(function(i) return i.text end, vim.fn.getqflist())]])
-	eq(#texts, 2)
-	eq(texts[1]:find("[draft]", 1, true) ~= nil and texts[1]:find("draft here", 1, true) ~= nil, true)
-end
-
 T["submit"] = MiniTest.new_set()
 
 local function draft_everything()

@@ -101,46 +101,4 @@ function M.describe(change)
 	return ("%-9s +%d -%d%s"):format(label, change.added, change.removed, from)
 end
 
-local function hunk_text(change, h)
-	if h.work_count > 0 then
-		return vim.trim(change.work[h.work_start] or "")
-	end
-	return "(removed) " .. vim.trim(change.base[h.base_start] or "")
-end
-
----@param mode "files"|"hunks"
----@param resolve_bufnr? fun(file: AgentReviewFile): integer|nil 実ファイルが無い（削除）エントリの表示先
----@param is_viewed? fun(path: string): boolean 渡された時だけ、行頭にレビュー済みの印を付ける
-function M.qf_items(root, list, mode, resolve_bufnr, is_viewed)
-	local items = {}
-	for _, c in ipairs(list) do
-		-- 印の有無で列がずれないよう、印の無い行にも同じ幅の空白を入れる。
-		local mark = is_viewed and (is_viewed(c.file.path) and "✓ " or "  ") or ""
-		-- module を付けると quickfix にはこの文字列が出る。PRのコードは state ディレクトリにあり
-		-- 絶対パスが長くなるので、常にリポジトリからの相対パスを見せる。
-		local entry = { filename = root .. "/" .. c.file.path, module = c.file.path }
-		local bufnr = resolve_bufnr and resolve_bufnr(c.file)
-		if bufnr then
-			-- moduleを指定すると、quickfix上は内部のバッファ名の代わりにこのパスが表示される。
-			entry = { bufnr = bufnr, module = c.file.path }
-		end
-		if mode == "hunks" and #c.hunks > 0 then
-			for _, h in ipairs(c.hunks) do
-				table.insert(
-					items,
-					vim.tbl_extend("force", entry, {
-						lnum = math.max(h.work_start, 1),
-						col = 1,
-						text = mark
-							.. ("[%s] -%d +%d  %s"):format(c.file.status, h.base_count, h.work_count, hunk_text(c, h)),
-					})
-				)
-			end
-		else
-			table.insert(items, vim.tbl_extend("force", entry, { lnum = c.lnum, col = 1, text = mark .. M.describe(c) }))
-		end
-	end
-	return items
-end
-
 return M

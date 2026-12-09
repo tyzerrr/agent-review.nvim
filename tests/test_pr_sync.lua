@@ -197,8 +197,6 @@ T["checks"]["the winbar shows the CI state"] = function()
 	open_pr()
 	local bar = child.lua_get([[vim.wo[require("agent-review")._session.left_win].winbar]])
 	eq(bar:find("CI failed", 1, true) ~= nil, true)
-	-- quickfix のタイトルは変えない
-	eq(child.lua_get([[vim.fn.getqflist({ title = 1 }).title]]):find("CI", 1, true), nil)
 end
 
 T["checks"]["the conversation lists every check"] = function()

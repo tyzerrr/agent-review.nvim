@@ -53,21 +53,4 @@ T["unified() returns a git-style diff with headers"] = function()
 	eq(lines[#lines], "+r7")
 end
 
-T["qf_items() builds file entries and hunk entries"] = function()
-	local root, sha, by = setup()
-	local list = changes.collect(root, sha, git.changed_files(root, sha))
-	local files = changes.qf_items(root, list, "files")
-	eq(#files, 4)
-	eq(files[1].filename, root .. "/del.txt")
-	eq(files[1].text:match("deleted") ~= nil, true)
-	local hunks = changes.qf_items(root, list, "hunks")
-	local mod_hunks = vim.tbl_filter(function(i)
-		return i.filename == root .. "/mod.txt"
-	end, hunks)
-	eq(#mod_hunks, 2)
-	eq(mod_hunks[1].lnum, 3)
-	eq(mod_hunks[1].text:match("THREE") ~= nil, true)
-	eq(mod_hunks[2].lnum, 9)
-end
-
 return T

@@ -1,6 +1,6 @@
 local config = require("agent-review.config")
 
--- PRのレビューコメントの表示。行への印と要約、スレッドの浮動窓、quickfixの項目、会話のバッファ。
+-- PRのレビューコメントの表示。行への印と要約、スレッドの浮動窓、会話のバッファ。
 local M = {}
 
 local api = vim.api
@@ -307,60 +307,6 @@ function M.open_float(threads, s)
 	return win
 end
 
-local function order(t)
-	if t.resolved then
-		return 3
-	end
-	return t.outdated and 2 or 1
-end
-
-local function locate(s, item, path, side)
-	if side == "LEFT" then
-		-- 比較元側のスレッドは base のバッファを指す。右窓に開かれたら左右を入れ替えて表示する。
-		item.bufnr = s:base_buffer(path)
-		item.module = path
-	elseif vim.uv.fs_stat(s.root .. "/" .. path) then
-		item.filename = s.root .. "/" .. path
-		item.module = path
-	else
-		item.bufnr = s:deleted_buffer(path)
-		item.module = path
-	end
-	return item.bufnr or item.filename
-end
-
----comments モードの quickfix の項目。下書き→未解決→outdated→解決済みの順。
----@param s AgentReviewSession
-function M.qf_items(s)
-	local threads = vim.deepcopy(s.pr.threads or {})
-	table.sort(threads, function(a, b)
-		if order(a) ~= order(b) then
-			return order(a) < order(b)
-		end
-		if a.path ~= b.path then
-			return a.path < b.path
-		end
-		return (a.line or a.original_line or 0) < (b.line or b.original_line or 0)
-	end)
-	local items = {}
-	local d = draft_of(s)
-	for _, c in ipairs(d.comments) do
-		local item = { lnum = c.line, col = 1, text = "[draft] you: " .. first_line(c.body, 60) }
-		if locate(s, item, c.path, c.side) then
-			table.insert(items, item)
-		end
-	end
-	for _, t in ipairs(threads) do
-		local author, text = M.summary(t)
-		local tag = t.resolved and "[resolved] " or (t.outdated and "[outdated] " or "")
-		local item = { lnum = t.line or t.original_line or 1, col = 1, text = ("%s%s: %s"):format(tag, author, text) }
-		if locate(s, item, t.path, t.side) then
-			table.insert(items, item)
-		end
-	end
-	return items
-end
-
 local REVIEW_STATES = {
 	APPROVED = "approved",
 	CHANGES_REQUESTED = "requested changes",
@@ -386,7 +332,7 @@ function M.open_conversation(s)
 	end, pr.threads or {})
 	vim.list_extend(lines, {
 		"",
-		("_%d review thread%s, %d unresolved (`:AgentReviewQuickfix comments`)_"):format(#(pr.threads or {}), #(pr.threads or {}) == 1 and "" or "s", open),
+		("_%d review thread%s, %d unresolved_"):format(#(pr.threads or {}), #(pr.threads or {}) == 1 and "" or "s", open),
 	})
 	local checks = pr.checks
 	if checks and #checks.items > 0 then

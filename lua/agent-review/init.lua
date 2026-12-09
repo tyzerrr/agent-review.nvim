@@ -101,7 +101,7 @@ function M.resolve_branch(ref, root)
 	end
 	ref = ref or opts.base or git.default_branch(root, opts.remote)
 	if not ref then
-		return nil, "could not find the branch to compare with; set branch.base (e.g. \"origin/main\")"
+		return nil, 'could not find the branch to compare with; set branch.base (e.g. "origin/main")'
 	end
 	if not git.resolve_rev(root, ref) then
 		return nil, "unknown branch: " .. ref
@@ -247,52 +247,12 @@ M.prev_file = with_session(function(s)
 	s:step(-1)
 end)
 
----quickfixを1件ずつ移動し、端では反対側へ回り込む。:cnextは端でE553になるため:ccで位置を指定する。
----@param delta integer
-function M.qf_step(delta)
-	local info = vim.fn.getqflist({ idx = 0, size = 0 })
-	if info.size == 0 then
-		return notify("quickfix list is empty", vim.log.levels.WARN)
-	end
-	local s = active()
-	if s and api.nvim_get_current_tabpage() == s.tab then
-		-- quickfix窓からの:ccは直前の窓に開くが、それがnofile（削除ファイル）だと新しい窓を分割してしまう。
-		api.nvim_set_current_win(s.right_win)
-	end
-	vim.cmd.cc((info.idx - 1 + delta * vim.v.count1) % info.size + 1)
-end
-
-function M.qf_next()
-	M.qf_step(1)
-end
-
-function M.qf_prev()
-	M.qf_step(-1)
-end
-
----レビューのquickfixでカーソル行の項目を右窓に開く。
----@return false|nil 対象外（別のリスト・locationリスト）ならfalseを返し、本来のキーに任せる
-function M.qf_open()
-	local s = active()
-	local info = vim.fn.getwininfo(api.nvim_get_current_win())[1]
-	if not (s and info.quickfix == 1 and info.loclist == 0 and vim.fn.getqflist({ id = 0 }).id == s.qf_id) then
-		return false
-	end
-	local idx = vim.fn.line(".")
-	-- 直前の窓がnofile（削除ファイル）だと:ccが窓を分割してしまうため、右窓で開く。
-	api.nvim_set_current_win(s.right_win)
-	vim.cmd.cc(idx)
-end
-
----レビュー済みの印を切り替える。quickfix窓ならカーソル行のファイル、diffの窓なら表示中のファイル。
----@return false|nil 別のquickfixリストの上ならfalseを返し、本来のキーに任せる
+---レビュー済みの印を切り替える。ツリーならカーソル行のファイル（またはフォルダ内の全ファイル）、diffの窓なら表示中のファイル。
 function M.toggle_viewed()
 	local s = active()
 	if not s then
 		return notify("no active review session", vim.log.levels.WARN)
 	end
-	local info = vim.fn.getwininfo(api.nvim_get_current_win())[1]
-	local rel
 	if s.tree_win and api.nvim_get_current_win() == s.tree_win then
 		local tree_view = require("agent-review.tree_view")
 		local paths = tree_view.paths_at_cursor(s)
@@ -313,15 +273,8 @@ function M.toggle_viewed()
 		end
 		s:viewed_changed()
 		return
-	elseif info.quickfix == 1 then
-		if info.loclist == 1 or vim.fn.getqflist({ id = 0 }).id ~= s.qf_id then
-			return false
-		end
-		local item = vim.fn.getqflist()[vim.fn.line(".")]
-		rel = item and s:rel_path(item.bufnr)
-	else
-		rel = s.current_rel
 	end
+	local rel = s.current_rel
 	if not (rel and s:file(rel)) then
 		return notify("not a changed file", vim.log.levels.WARN)
 	end
@@ -399,17 +352,6 @@ function M.hunks()
 	require("agent-review.picker").pick_hunks()
 end
 
----@param mode? "files"|"hunks"
----@param mode? "files"|"hunks"|"comments"
-M.quickfix = with_session(function(s, mode)
-	if mode == "comments" and not s.pr then
-		return notify("comments are available when reviewing a pull request (:AgentReviewPR)", vim.log.levels.WARN)
-	end
-	s:refresh_files()
-	s:update_quickfix(mode)
-	s:open_quickfix_window()
-end)
-
 ---@param rel string root相対パス
 M.show_file = with_session(function(s, rel)
 	s:show(rel)
@@ -425,9 +367,6 @@ local function refresh_session(s)
 	local was_empty = s:showing_empty()
 	s:follow_base()
 	s:refresh_files()
-	if s.qf_id then
-		s:update_quickfix()
-	end
 	-- 一覧が同じでも行数は変わるので、ツリーは毎回描き直す。
 	require("agent-review.tree_view").render(s)
 	vim.cmd("checktime")
@@ -440,7 +379,7 @@ local function refresh_session(s)
 			s:sync()
 		end
 	elseif dropped or was_empty then
-		s:show_qf_selection(old_idx)
+		s:show_fallback(old_idx)
 	else
 		s:sync()
 	end

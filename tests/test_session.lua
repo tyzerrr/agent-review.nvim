@@ -1,6 +1,6 @@
 local H = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
-local child = H.new_child({ quickfix = true })
+local child = H.new_child()
 
 local T = MiniTest.new_set({
 	hooks = {
@@ -72,8 +72,8 @@ T["open"]["creates a new tab with base on the left and working tree on the right
 	local s = state()
 	eq(s.tab_is_current, true)
 	eq(child.lua_get("#vim.api.nvim_list_tabpages()"), 2)
-	-- 左端のファイルツリー + 左右のdiff窓 + 下部のquickfix
-	eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 4)
+	-- 左端のファイルツリー + 左右のdiff窓
+	eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 3)
 	eq(s.current_is_right, true)
 	eq(s.right.name, root .. "/a.lua")
 	eq(s.right.buftype, "")
@@ -140,7 +140,9 @@ T["open"]["shows every file as new in a repository with no commits"] = function(
 	H.git(root, { "add", "staged.lua" })
 	child.lua("vim.cmd.cd(...)", { root })
 	child.lua([[require("agent-review").open()]])
-	local files = child.lua_get([[vim.tbl_map(function(f) return f.path .. ":" .. f.status end, require("agent-review")._session.files)]])
+	local files = child.lua_get(
+		[[vim.tbl_map(function(f) return f.path .. ":" .. f.status end, require("agent-review")._session.files)]]
+	)
 	eq(files, { "staged.lua:A", "untracked.lua:?" })
 	eq(child.lua_get([[require("agent-review")._session.label]]), "HEAD (no commits yet)")
 	eq(state().left.lines, { "" })
@@ -374,9 +376,9 @@ end
 T["auto refresh"]["picks up files the agent changes after opening"] = function()
 	local root = setup_repo()
 	child.lua([[require("agent-review").open()]])
-	local before = child.lua_get("#vim.fn.getqflist()")
+	local before = child.lua_get("#require('agent-review')._session.review_files")
 	H.write(root, "c.lua", { "-- changed by the agent", "return 3" })
-	eq(wait_for(("#vim.fn.getqflist() == %d"):format(before + 1)), true)
+	eq(wait_for(("#require('agent-review')._session.review_files == %d"):format(before + 1)), true)
 	eq(child.lua_get([[require("agent-review")._session:file("c.lua") ~= nil]]), true)
 end
 
@@ -433,10 +435,10 @@ T["auto refresh"]["can be disabled"] = function()
 	local root = setup_repo()
 	child.lua([[require("agent-review").setup({ auto_refresh = false })]])
 	child.lua([[require("agent-review").open()]])
-	local before = child.lua_get("#vim.fn.getqflist()")
+	local before = child.lua_get("#require('agent-review')._session.review_files")
 	H.write(root, "c.lua", { "-- changed by the agent", "return 3" })
 	child.lua("vim.wait(500)")
-	eq(child.lua_get("#vim.fn.getqflist()"), before)
+	eq(child.lua_get("#require('agent-review')._session.review_files"), before)
 end
 
 local function commit(root, paths)
@@ -444,10 +446,8 @@ local function commit(root, paths)
 	H.git(root, { "commit", "-q", "-m", "agent commit" })
 end
 
-local function qf_names()
-	return child.lua_get([[vim.tbl_map(function(i)
-		return i.module ~= "" and i.module or vim.fn.fnamemodify(vim.api.nvim_buf_get_name(i.bufnr), ":t")
-	end, vim.fn.getqflist())]])
+local function review_names()
+	return child.lua_get([[vim.tbl_map(function(f) return f.path end, require("agent-review")._session.review_files)]])
 end
 
 T["auto refresh"]["drops files once they are committed"] = function()
@@ -455,8 +455,8 @@ T["auto refresh"]["drops files once they are committed"] = function()
 	child.lua([[require("agent-review").open()]])
 	commit(root, { "a.lua" })
 	eq(wait_for([[require("agent-review")._session:file("a.lua") == nil]]), true)
-	eq(vim.tbl_contains(qf_names(), "a.lua"), false)
-	eq(vim.tbl_contains(qf_names(), "b.lua"), true)
+	eq(vim.tbl_contains(review_names(), "a.lua"), false)
+	eq(vim.tbl_contains(review_names(), "b.lua"), true)
 	eq(child.lua_get([[require("agent-review")._session.base_sha]]), vim.trim(H.git(root, { "rev-parse", "HEAD" })))
 end
 
@@ -497,9 +497,14 @@ T["auto refresh"]["empties the list when everything is committed"] = function()
 	child.lua([[require("agent-review").open()]])
 	child.lua([[_G.msgs = {}; vim.notify = function(m) table.insert(_G.msgs, m) end]])
 	commit(root, { "." })
-	eq(wait_for("#vim.fn.getqflist() == 0"), true)
+	eq(wait_for("#require('agent-review')._session.review_files == 0"), true)
 	eq(child.lua_get("vim.v.errmsg"), "")
-	eq(child.lua_get([[vim.tbl_contains(vim.tbl_map(function(m) return m:match("no changes") ~= nil end, _G.msgs), true)]]), true)
+	eq(
+		child.lua_get(
+			[[vim.tbl_contains(vim.tbl_map(function(m) return m:match("no changes") ~= nil end, _G.msgs), true)]]
+		),
+		true
+	)
 	eq(child.lua_get([[require("agent-review")._session ~= nil]]), true)
 end
 
@@ -512,44 +517,19 @@ T["auto refresh"]["follows HEAD moving back (reset)"] = function()
 	eq(wait_for([[require("agent-review")._session:file("a.lua") ~= nil]]), true)
 end
 
-local function qf_idx()
-	return child.lua_get([[vim.fn.getqflist({ idx = 0 }).idx]])
-end
-
 T["auto refresh"]["moves to the next file when the shown file is committed"] = function()
 	local root = setup_repo()
 	child.lua([[require("agent-review").open()]])
-	child.lua([[vim.api.nvim_set_current_win(require("agent-review")._session.right_win)]])
-	child.cmd("cfirst")
-	child.cmd("cnext")
-	child.lua("vim.wait(50)")
+	child.lua([[require("agent-review").next_file()]])
 	eq(state().right.name, root .. "/b.lua")
 	commit(root, { "b.lua" })
 	eq(wait_for([[require("agent-review")._session:file("b.lua") == nil]]), true)
 	child.lua("vim.wait(100)")
-	-- quickfixは消えたb.luaの位置（次のdel.lua）を選び、左右もそれに合わせる
-	eq(qf_idx(), 2)
-	eq(qf_names()[2], "del.lua")
+	-- 消えたb.luaの位置（次のdel.lua）へ左右を合わせる
 	local st = state()
 	eq(st.right.name, "agent-review://deleted/del.lua")
 	eq(st.left.lines, { "return 'deleted'" })
 	eq(st.right.diff, true)
-end
-
-T["auto refresh"]["moves to the selected entry in hunks mode too"] = function()
-	local root = setup_repo()
-	child.lua([[require("agent-review").open()]])
-	child.cmd("AgentReviewQuickfix hunks")
-	child.lua([[vim.api.nvim_set_current_win(require("agent-review")._session.right_win)]])
-	child.cmd("cfirst")
-	child.lua("vim.wait(50)")
-	eq(state().right.name, root .. "/a.lua")
-	commit(root, { "a.lua" })
-	eq(wait_for([[require("agent-review")._session:file("a.lua") == nil]]), true)
-	child.lua("vim.wait(100)")
-	eq(qf_idx(), 1)
-	eq(state().right.name, root .. "/b.lua")
-	eq(child.lua_get([[vim.api.nvim_win_get_cursor(require("agent-review")._session.right_win)[1] ]]), 2)
 end
 
 T["auto refresh"]["stays on a file outside the list (e.g. after an LSP jump)"] = function()
@@ -570,7 +550,7 @@ end
 
 local function commit_all_and_wait(root)
 	commit(root, { "." })
-	eq(wait_for("#vim.fn.getqflist() == 0"), true)
+	eq(wait_for("#require('agent-review')._session.review_files == 0"), true)
 	child.lua("vim.wait(100)")
 end
 
@@ -597,7 +577,14 @@ T["auto refresh"]["shows the next change the agent makes after the list was empt
 	edit_right(root .. "/a.lua")
 	commit_all_and_wait(root)
 	H.write(root, "c.lua", { "-- changed again", "return 3" })
-	eq(wait_for(("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(require('agent-review')._session.right_win)) == %q"):format(root .. "/c.lua")), true)
+	eq(
+		wait_for(
+			("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(require('agent-review')._session.right_win)) == %q"):format(
+				root .. "/c.lua"
+			)
+		),
+		true
+	)
 	child.lua("vim.wait(100)")
 	local st = state()
 	eq(st.left.lines, { "-- unchanged", "return 3" })
@@ -624,10 +611,9 @@ T["auto refresh"]["navigating in the empty view does not error"] = function()
 	edit_right(root .. "/a.lua")
 	commit_all_and_wait(root)
 	child.lua([[_G.levels = {}; vim.notify = function(_, l) table.insert(_G.levels, l) end]])
-	child.type_keys("]q")
 	child.type_keys("]f")
 	eq(child.lua_get("vim.v.errmsg"), "")
-	eq(child.lua_get("#_G.levels"), 2)
+	eq(child.lua_get("#_G.levels"), 1)
 end
 
 T["auto refresh"]["closing from the empty view leaves no review buffers"] = function()
@@ -715,10 +701,9 @@ local function open_with_options(root, opts)
 	)
 end
 
-T["session options"]["label replaces the base name in the winbar and quickfix title"] = function()
+T["session options"]["label replaces the base name in the winbar"] = function()
 	local root = setup_repo()
 	open_with_options(root, { label = "PR #12" })
-	eq(child.lua_get([[vim.fn.getqflist({ title = 1 }).title]]), "Agent Review: PR #12")
 	eq(child.lua_get([[vim.wo[require("agent-review")._session.left_win].winbar]]):match("PR #12") ~= nil, true)
 end
 
@@ -744,7 +729,7 @@ end
 T["session options"]["defaults behave like a local review"] = function()
 	local root = setup_repo()
 	open_with_options(root, nil)
-	eq(child.lua_get([[vim.fn.getqflist({ title = 1 }).title]]), "Agent Review: HEAD")
+	eq(child.lua_get([[vim.wo[require("agent-review")._session.left_win].winbar]]):match("HEAD") ~= nil, true)
 	commit(root, { "a.lua" })
 	eq(wait_for([[require("agent-review")._session:file("a.lua") == nil]]), true)
 end
@@ -774,7 +759,7 @@ T["navigation"]["walking through more than 8 files never hits E96"] = function()
 		vim.notify = function(m, l) if l == vim.log.levels.ERROR then table.insert(_G.errors, m) end end]])
 	child.lua([[require("agent-review").open()]])
 	for _ = 1, 11 do
-		child.cmd("cnext")
+		child.lua([[require("agent-review").next_file()]])
 	end
 	for _ = 1, 14 do
 		child.lua([[require("agent-review").prev_file()]])

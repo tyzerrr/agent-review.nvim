@@ -8,7 +8,7 @@ CONTENTS                                               *agent-review-contents*
   3. Commands .................................... |agent-review-commands|
   4. Keymaps ..................................... |agent-review-keymaps|
   5. Configuration ............................... |agent-review-config|
-  6. Pickers and quickfix ........................ |agent-review-pickers|
+  6. Pickers and pull requests ................... |agent-review-pickers|
   7. Claude Code ................................. |agent-review-claude|
   8. Lua API and events .......................... |agent-review-api|
   9. Highlights .................................. |agent-review-highlights|
@@ -90,10 +90,6 @@ are created by setup().
 :AgentReviewPRClean                                       *:AgentReviewPRClean*
     Remove the checked-out pull requests that are not being reviewed.
 
-:AgentReviewQuickfix [files|hunks|comments]             *:AgentReviewQuickfix*
-    Rebuild the quickfix list with one entry per file, per hunk, or (when
-    reviewing a PR) per review thread, and open it.
-
 :AgentReviewRefresh                                      *:AgentReviewRefresh*
     Reload the changed files and buffers. Usually not needed: see
     |agent-review-auto-refresh|.
@@ -107,7 +103,6 @@ Defaults:
           <leader>dl  files           <leader>dh  hunks
           <leader>dp  pr_list
   review  ]f          next_file       [f          prev_file
-          ]q          qf_next         [q          qf_prev
           <leader>dv  toggle_viewed
           <leader>dm  toggle_mode     <leader>de  tree_focus
           <leader>dc  pr_thread       <leader>dC  pr_conversation
@@ -116,14 +111,11 @@ Defaults:
   tree    <CR> o      tree_open       <Tab>       toggle_viewed
           m           toggle_mode     R           refresh
           q           close
-  quickfix <CR>      qf_open         <Tab>       toggle_viewed
 
 "review" keys are buffer-local on both review windows; "base" keys only on
 the base window; "tree" keys only on the file tree, which also gets the
-"review" keys; "quickfix" keys only on the quickfix window in the review
-tab, which also gets the "review" keys. Outside the review tab, or on a
-quickfix list agent-review didn't create, the keys fall back to your global
-mapping (e.g. flash.nvim on <CR>) or the built-in command. Every value is
+"review" keys. Outside the review tab, the keys fall back to your global
+mapping or the built-in command. Every value is
 a key, a list of keys, or `false`. `keymaps = false` disables all of them.
 An unknown action name with a value of the form
 `{ key, function(session) end, desc = "", mode = "n" }` adds a custom action.
@@ -139,9 +131,6 @@ Actions and their <Plug> mappings:
   pr_list          <Plug>(agent-review-pr-list)
   next_file        <Plug>(agent-review-next-file)
   prev_file        <Plug>(agent-review-prev-file)
-  qf_next          <Plug>(agent-review-qf-next)
-  qf_prev          <Plug>(agent-review-qf-prev)
-  qf_open          <Plug>(agent-review-qf-open)
   pr_thread        <Plug>(agent-review-pr-thread)
   pr_conversation  <Plug>(agent-review-pr-conversation)
   pr_comment       <Plug>(agent-review-pr-comment)        (normal, visual)
@@ -152,8 +141,6 @@ Actions and their <Plug> mappings:
   tree_open        <Plug>(agent-review-tree-open)
   tree_focus       <Plug>(agent-review-tree-focus)
   refresh          <Plug>(agent-review-refresh)
-  quickfix_files   <Plug>(agent-review-quickfix-files)
-  quickfix_hunks   <Plug>(agent-review-quickfix-hunks)
   send_to_claude   <Plug>(agent-review-send-to-claude)    (visual)
 
 ==============================================================================
@@ -170,7 +157,6 @@ Actions and their <Plug> mappings:
     picker = "auto",            -- "auto" | "telescope" | "ui_select"
     tree = { enabled = true, width = 32, follow_cursor = true, icons = true },
     branch = { base = nil, remote = "origin" },
-    quickfix = { auto = false, open = true, height = 8, mode = "files" },
     tests = { hide = false, patterns = nil, extra_patterns = {} },
     auto_refresh = { enabled = true, debounce = 200,    -- or false
                      follow_base = true },
@@ -178,12 +164,11 @@ Actions and their <Plug> mappings:
       global = { toggle = "<leader>dr", open_rev = "<leader>dR",
                  files = "<leader>dl", hunks = "<leader>dh" },
       review = { next_file = "]f", prev_file = "[f",
-                 qf_next = "]q", qf_prev = "[q", toggle_viewed = "<leader>dv",
+                 toggle_viewed = "<leader>dv",
                  toggle_mode = "<leader>dm", tree_focus = "<leader>de" },
       base = { close = "q", send_to_claude = "<C-l>" },
       tree = { tree_open = { "<CR>", "o" }, toggle_viewed = "<Tab>",
                toggle_mode = "m", refresh = "R", close = "q" },
-      quickfix = { qf_open = "<CR>", toggle_viewed = "<Tab>" },
     },
     claude = { focus_after_send = true, terminal_pattern = "claude",
                follow_terminal = true },
@@ -195,7 +180,7 @@ Actions and their <Plug> mappings:
                                                    *agent-review-auto-refresh*
 While a review is open, the repository is watched for file changes (`.git/`
 is ignored), and the review refreshes `auto_refresh.debounce` ms after the
-last write: the file tree (and quickfix) are rebuilt, changed buffers are
+last write: the file tree is rebuilt, changed buffers are
 reloaded with |:checktime| and the diff is updated. |FocusGained| and
 |TermLeave| also refresh, which covers Linux, where only the top-level
 directory can be watched. Buffers with unsaved edits are never overwritten
@@ -208,7 +193,7 @@ true, the base moves to the new commit and the committed files drop out of
 the review. In branch mode a commit keeps the files and updates their status. In a `git worktree`, the
 shared git directory (outside the working directory) is watched as well.
 When the file shown in the review drops out of the list, both windows move
-to the next file in the list (with quickfix, the entry it selects next). When nothing is left, both windows are
+to the next file in the list. When nothing is left, both windows are
 cleared until the next change shows up. Files that were never in the list (an
 LSP jump, for example) stay on screen.
 
@@ -235,16 +220,7 @@ or open it with |:AgentReviewBranch|. When nothing is uncommitted, opening
 the review goes to branch mode directly.
 
 ==============================================================================
-6. PICKERS AND QUICKFIX                                 *agent-review-pickers*
-
-With `quickfix.auto = true` (off by default; the file tree replaces it) or
-|:AgentReviewQuickfix|, the changed files are put into a quickfix list titled
-"Agent Review: <base>" and its window opens at the bottom of the review tab.
-Files opened from the base window are moved to the working window.
-<CR> in that quickfix window opens the entry in the working window.
-In the review windows and the quickfix window, `]q` and `[q` wrap around at
-the ends of the list and accept a count. Refreshing keeps the current entry
-selected.
+6. PICKERS AND PULL REQUESTS                            *agent-review-pickers*
 
                                                              *agent-review-pr*
 A pull request opens like a local review: its code on the right (with LSP),
@@ -257,8 +233,9 @@ the API (with an ETag). |:AgentReviewRefresh| picks up new pushes.
 
 Review comments are fetched with one GraphQL request. Commented lines get a
 sign and a summary line right below them (comments on removed lines on the
-base side; the other side gets blank lines so the diff stays aligned); <leader>dc opens the threads on the cursor line, <leader>dC the
-whole conversation, and `:AgentReviewQuickfix comments` lists every thread.
+base side; the other side gets blank lines so the diff stays aligned);
+<leader>dc opens the threads on the cursor line and <leader>dC shows the
+whole conversation.
 Comments are fetched again on refresh only when the PR changed.
 
 Viewed marks follow GitHub's per-file "Viewed" state; toggles are sent in
@@ -290,14 +267,14 @@ sent in one GraphQL request; the result is cached for `pr.list_ttl` seconds
 and shown immediately after that while a fresh list is fetched.
 
                                                          *agent-review-viewed*
-Mark files as reviewed with <Tab> in the quickfix window (the line under the
-cursor) or <leader>dv in the diff windows. Marked files show a "✓" in
-quickfix, the title shows "(3/8 viewed)" and the winbar "✓ viewed". The mark
+Mark files as reviewed with <Tab> in the tree (the line under the cursor) or
+<leader>dv in the diff windows. Marked files show a "✓" in the tree, the
+tree's winbar shows "(3/8 viewed)" and the diff winbar "✓ viewed". The mark
 remembers the file's content and goes away when the file changes again.
 Marks are stored in `.git/agent-review/viewed.json`.
 
                                                           *agent-review-tests*
-With `tests.hide = true`, test files are left out of quickfix, ]f/[f, the
+With `tests.hide = true`, test files are left out of the tree, ]f/[f, the
 pickers and the winbar count. Built-in patterns follow Go, JS/TS, Python, Lua
 and Rust conventions (`*_test.go`, `*.test.ts`, `*.spec.tsx`, `__tests__/`,
 `test_*.py`, `conftest.py`, `*_spec.lua`, `spec/`, `tests/`, ...).
@@ -340,8 +317,6 @@ terminals) are reopened in the tab you return to when the review closes.
   ar.tree_focus()               -- move to the file tree / back to the diff
   ar.next_file()  ar.prev_file()
   ar.files()      ar.hunks()
-  ar.quickfix("files" | "hunks")
-  ar.qf_next()    ar.qf_prev()
   ar.toggle_viewed()
   ar.refresh()
 <

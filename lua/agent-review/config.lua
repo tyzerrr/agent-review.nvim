@@ -36,17 +36,8 @@ M.defaults = {
 		base = nil,
 		remote = "origin",
 	},
-	quickfix = {
-		-- レビューを開いた時に変更ファイルをquickfixリストへ入れる（ツリーで足りるので既定は無効）。
-		auto = false,
-		-- レビュータブの下部にquickfixウィンドウを開く。
-		open = true,
-		height = 8,
-		-- "files": 1ファイル1行 / "hunks": 変更箇所ごとに1行
-		mode = "files",
-	},
 	tests = {
-		-- true: テストファイルをquickfix・]f・ピッカーから外し、実装だけをレビューする。
+		-- true: テストファイルをツリー・]f・ピッカーから外し、実装だけをレビューする。
 		hide = false,
 		-- テストファイルとみなすパスのLuaパターン（"/" を先頭に付けたroot相対パスに照合）。
 		-- nil なら組み込み（Go/JS/TS/Python/Lua/Rust の慣例）。extra_patterns は組み込みに追加する。
@@ -106,8 +97,6 @@ M.defaults = {
 		review = {
 			next_file = "]f",
 			prev_file = "[f",
-			qf_next = "]q",
-			qf_prev = "[q",
 			toggle_viewed = "<leader>dv",
 			toggle_mode = "<leader>dm",
 			tree_focus = "<leader>de",
@@ -129,12 +118,6 @@ M.defaults = {
 			toggle_mode = "m",
 			refresh = "R",
 			close = "q",
-		},
-		-- レビュータブのquickfix窓だけに設定されるキー（reviewのキーもここで使える）。
-		-- agent-reviewのリスト以外では、グローバルの割り当てや標準の動きに任せる。
-		quickfix = {
-			qf_open = "<CR>",
-			toggle_viewed = "<Tab>",
 		},
 	},
 	claude = {
