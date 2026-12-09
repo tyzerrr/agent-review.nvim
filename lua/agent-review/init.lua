@@ -247,6 +247,14 @@ M.prev_file = with_session(function(s)
 	s:step(-1)
 end)
 
+M.next_hunk = with_session(function(s, count)
+	s:step_hunk(1, count or vim.v.count1)
+end)
+
+M.prev_hunk = with_session(function(s, count)
+	s:step_hunk(-1, count or vim.v.count1)
+end)
+
 ---レビュー済みの印を切り替える。ツリーならカーソル行のファイル（またはフォルダ内の全ファイル）、diffの窓なら表示中のファイル。
 function M.toggle_viewed()
 	local s = active()
@@ -332,6 +340,15 @@ end)
 ---PRの説明・レビュー・コメントを時系列で開く。
 M.pr_conversation = with_pr(function(s)
 	require("agent-review.pr.threads").open_conversation(s)
+end)
+
+---未解決のレビューコメントまたは下書きへ移動する（端で折り返す）。
+M.pr_next_comment = with_pr(function(s, count)
+	require("agent-review.pr.threads").step(s, 1, count or vim.v.count1)
+end)
+
+M.pr_prev_comment = with_pr(function(s, count)
+	require("agent-review.pr.threads").step(s, -1, count or vim.v.count1)
 end)
 
 ---GitHubのPR一覧を開く。番号（"123" / "#123"）ならそのPRを直接レビューする。

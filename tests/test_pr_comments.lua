@@ -282,6 +282,74 @@ T["thread"]["<leader>dc on a line without comments says so"] = function()
 	eq(child.lua_get("_G.msgs[#_G.msgs][1]"):find("no comments", 1, true) ~= nil, true)
 end
 
+T["jump"] = MiniTest.new_set()
+
+local function cursor_state()
+	return child.lua([[
+		local s = require("agent-review")._session
+		local cur = vim.api.nvim_get_current_win()
+		return {
+			rel = s.current_rel,
+			side = cur == s.left_win and "LEFT" or cur == s.right_win and "RIGHT" or "OTHER",
+			line = vim.api.nvim_win_get_cursor(cur)[1],
+		}
+	]])
+end
+
+T["jump"]["]r and [r jump across unresolved threads, skip resolved/outdated, and focus the thread's side"] = function()
+	open_pr()
+	show("app.go")
+	child.lua([[local s = require("agent-review")._session
+		vim.api.nvim_set_current_win(s.right_win)
+		vim.api.nvim_win_set_cursor(s.right_win, { 1, 0 })]])
+	-- app.go:2 RIGHT (T1) へ
+	child.type_keys("]r")
+	eq(cursor_state(), { rel = "app.go", side = "RIGHT", line = 2 })
+	-- gone.go:4 LEFT (T2) へ。左窓にフォーカスが移り、そのまま <leader>dc で開ける
+	child.type_keys("]r")
+	eq(cursor_state(), { rel = "gone.go", side = "LEFT", line = 4 })
+	child.type_keys(" dc")
+	local text = child.lua_get([[table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
+	eq(text:find("Is Old() still used anywhere?", 1, true) ~= nil, true)
+	child.type_keys("q")
+	-- T3 (resolved) と T4 (outdated) はスキップされ、T1 (app.go:2 RIGHT) へ折り返す
+	child.type_keys("]r")
+	eq(cursor_state(), { rel = "app.go", side = "RIGHT", line = 2 })
+	-- [r で T2 へ逆向きに折り返す
+	child.type_keys("[r")
+	eq(cursor_state(), { rel = "gone.go", side = "LEFT", line = 4 })
+end
+
+T["jump"]["deduplicates threads on the same line and supports counts"] = function()
+	set_gh(default_rules({
+		thread("A1", "long.go", 2, "RIGHT", { comment(11, "bob", "first") }),
+		thread("A2", "long.go", 2, "RIGHT", { comment(12, "carol", "second on same line") }),
+		thread("A3", "long.go", 9, "LEFT", { comment(13, "dave", "base side") }),
+		thread("A4", "new.go", 2, "RIGHT", { comment(14, "erin", "last") }),
+	}))
+	open_pr()
+	show("long.go")
+	child.lua([[local s = require("agent-review")._session
+		vim.api.nvim_set_current_win(s.right_win)
+		vim.api.nvim_win_set_cursor(s.right_win, { 1, 0 })]])
+	child.type_keys("]r")
+	eq(cursor_state(), { rel = "long.go", side = "RIGHT", line = 2 })
+	-- 同じ行の2つ目のスレッドで詰まらず、次の long.go:9 LEFT へ進む
+	child.type_keys("]r")
+	eq(cursor_state(), { rel = "long.go", side = "LEFT", line = 9 })
+	-- カウント指定: 2つ先 (new.go:2 -> 折り返して long.go:2)
+	child.type_keys("2]r")
+	eq(cursor_state(), { rel = "long.go", side = "RIGHT", line = 2 })
+end
+
+T["jump"]["notifies when there are no unresolved comments"] = function()
+	set_gh(default_rules({ THREADS[3], THREADS[4] }))
+	open_pr()
+	child.type_keys("]r")
+	eq(child.lua_get("_G.msgs[#_G.msgs][1]"):find("no unresolved comments", 1, true) ~= nil, true)
+	eq(child.lua_get("vim.v.errmsg"), "")
+end
+
 T["conversation"] = MiniTest.new_set()
 
 T["conversation"][":AgentReviewPRConversation shows the description and the timeline"] = function()

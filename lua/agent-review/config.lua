@@ -97,6 +97,8 @@ M.defaults = {
 		review = {
 			next_file = "]f",
 			prev_file = "[f",
+			next_hunk = "]c",
+			prev_hunk = "[c",
 			toggle_viewed = "<leader>dv",
 			toggle_mode = "<leader>dm",
 			tree_focus = "<leader>de",
@@ -104,6 +106,8 @@ M.defaults = {
 			pr_conversation = "<leader>dC",
 			pr_comment = "<leader>da",
 			pr_submit = "<leader>dS",
+			pr_next_comment = "]r",
+			pr_prev_comment = "[r",
 		},
 		-- base側（左）のバッファだけに設定されるキー。
 		-- 作業ツリー側にqを置かないのはマクロ記録と衝突するため。
