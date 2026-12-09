@@ -426,6 +426,7 @@ end
 function Session:show_fallback(old_idx)
 	local fallback = self.review_files[math.min(old_idx or 1, #self.review_files)]
 	self:show(fallback.path)
+	self:focus_first_hunk(fallback.path)
 end
 
 local function clamp_line(win, lnum)
@@ -444,6 +445,15 @@ function Session:focus_lines(work_lnum, base_lnum, focus_win)
 	end)
 end
 
+function Session:focus_first_hunk(rel, focus_win)
+	local file = rel and self:file(rel)
+	local change = file and changes.compute(self.root, self.base_sha, file, self.base_cache)
+	local first = change and change.hunks[1]
+	local work_lnum = first and math.max(first.work_start, 1) or 1
+	local base_lnum = first and math.max(first.base_start, 1) or 1
+	self:focus_lines(work_lnum, base_lnum, focus_win)
+end
+
 function Session:step(delta)
 	self:refresh_files()
 	local n = #self.review_files
@@ -460,12 +470,8 @@ function Session:step(delta)
 	end
 	local file = self.review_files[next_idx]
 	self:show(file.path)
-	local change = changes.compute(self.root, self.base_sha, file, self.base_cache)
-	local first = change.hunks[1]
-	local work_lnum = first and math.max(first.work_start, 1) or 1
-	local base_lnum = first and math.max(first.base_start, 1) or 1
 	local focus_win = api.nvim_get_current_win() == self.left_win and self.left_win or self.right_win
-	self:focus_lines(work_lnum, base_lnum, focus_win)
+	self:focus_first_hunk(file.path, focus_win)
 end
 
 ---全変更ファイルのハンクを順番に並べ、現在のカーソル位置から delta * count 分だけ移動する（端で折り返す）。
@@ -665,6 +671,7 @@ function Session:open(initial_rel)
 	end
 	self:show(initial_rel)
 	require("agent-review.claude").bring_terminal(self)
+	self:focus_first_hunk(initial_rel, self.right_win)
 
 	if
 		api.nvim_buf_is_valid(empty_buf)
