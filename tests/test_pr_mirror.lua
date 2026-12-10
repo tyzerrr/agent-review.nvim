@@ -106,6 +106,62 @@ T["prepare() uses the recorded base commit for merged PRs"] = function()
 	eq(wt.base, fx.fork_point)
 end
 
+-- main <- parent (part1.go) <- child (PR #8: part2.go) の stacked PR を origin に作る。
+local function push_stacked_pr()
+	H.git(fx.work, { "switch", "-q", "-c", "parent", fx.main })
+	H.write(fx.work, "part1.go", { "package app", "func P1() {}" })
+	H.git(fx.work, { "add", "part1.go" })
+	H.git(fx.work, { "commit", "-q", "-m", "part 1" })
+	local parent_sha = git(fx.work, { "rev-parse", "HEAD" })
+	H.git(fx.work, { "push", "-q", "origin", "parent" })
+
+	H.git(fx.work, { "switch", "-q", "-c", "child" })
+	H.write(fx.work, "part2.go", { "package app", "func P2() {}" })
+	H.git(fx.work, { "add", "part2.go" })
+	H.git(fx.work, { "commit", "-q", "-m", "part 2" })
+	local child_sha = git(fx.work, { "rev-parse", "HEAD" })
+	H.git(fx.work, { "push", "-q", "origin", "HEAD:refs/pull/8/head" })
+	H.git(fx.work, { "switch", "-q", "main" })
+	return parent_sha, child_sha
+end
+
+T["prepare() diffs a stacked PR against its non-default base branch"] = function()
+	local parent_sha, child_sha = push_stacked_pr()
+	local err, wt = prepare({ number = 8, base_ref = "parent", base_sha = parent_sha, head_sha = child_sha })
+	eq(err, nil)
+	eq(wt.head, child_sha)
+	eq(wt.base, parent_sha)
+end
+
+T["prepare() refetches when the PR base changes even if the head stays the same"] = function()
+	local parent_sha, child_sha = push_stacked_pr()
+	-- 最初は main をベースとして開いた状態にする
+	local err1, first = prepare({ number = 8, base_ref = "main", base_sha = fx.main, head_sha = child_sha })
+	eq(err1, nil)
+	eq(first.base, fx.main)
+	-- 同じ head_sha のままベースが parent に変わった時、キャッシュで飛ばさず再取得する
+	local err2, second = prepare({ number = 8, base_ref = "parent", base_sha = parent_sha, head_sha = child_sha })
+	eq(err2, nil)
+	eq(second.base, parent_sha)
+end
+
+T["prepare() falls back to base_sha when a stacked PR's base branch was deleted"] = function()
+	local parent_sha, child_sha = push_stacked_pr()
+	-- 先に mirror を作ってから、origin の parent ブランチを削除（親PRがマージされ削除された状態）
+	prepare({ number = 7, base_ref = "main", base_sha = fx.main, head_sha = fx.head })
+	H.git(fx.work, { "push", "-q", "origin", "--delete", "parent" })
+	local err, wt = prepare({
+		number = 8,
+		base_ref = "parent",
+		base_sha = parent_sha,
+		head_sha = child_sha,
+		state = "CLOSED",
+	})
+	eq(err, nil)
+	eq(wt.head, child_sha)
+	eq(wt.base, parent_sha)
+end
+
 T["prepare() reports a PR that cannot be fetched"] = function()
 	local done, err = false, nil
 	mirror().prepare(repo, { number = 404, base_ref = "main", state = "OPEN" }, function(e)

@@ -91,6 +91,59 @@ function M.merge_base(root, a, b)
 	return ok and vim.trim(out) or nil
 end
 
+---@return boolean a が b の祖先（または同じコミット）か
+function M.is_ancestor(root, a, b)
+	return (run(root, { "merge-base", "--is-ancestor", a, b }))
+end
+
+---現在のブランチ名。detached HEAD や unborn ではない通常ブランチ名（unborn でもブランチ名を返す）。
+---@return string|nil
+function M.current_branch(root)
+	local ok, out = run(root, { "symbolic-ref", "--quiet", "--short", "HEAD" })
+	local name = ok and vim.trim(out) or ""
+	return name ~= "" and name or nil
+end
+
+---ブランチごとの git config 値（branch.<branch>.<key>）。
+---@return string|nil
+function M.branch_config(root, branch, key)
+	if not branch then
+		return nil
+	end
+	local ok, out = run(root, { "config", "--get", ("branch.%s.%s"):format(branch, key) })
+	local val = ok and vim.trim(out) or ""
+	return val ~= "" and val or nil
+end
+
+---ブランチ名（"feat/part-1" や "origin/feat/part-1"）を、HEAD との merge-base に解決する。
+---リモートとローカルの両方がある時は、HEAD に近い（新しい）分岐点を選ぶ。
+---@param name string
+---@param remote? string
+---@return string|nil ref, string|nil sha
+function M.resolve_branch_ref(root, name, remote)
+	remote = remote or "origin"
+	local candidates
+	if vim.startswith(name, remote .. "/") then
+		candidates = { name }
+	else
+		candidates = { remote .. "/" .. name, name }
+	end
+	local best_ref, best_sha
+	for _, ref in ipairs(candidates) do
+		if M.resolve_rev(root, ref) then
+			local sha = M.merge_base(root, "HEAD", ref)
+			if sha then
+				if not best_sha then
+					best_ref, best_sha = ref, sha
+				elseif sha ~= best_sha and M.is_ancestor(root, best_sha, sha) then
+					best_ref, best_sha = ref, sha
+				end
+			end
+		end
+	end
+	return best_ref, best_sha
+end
+
 ---ブランチの分岐元として比べる既定のブランチ。リモートのHEAD（clone元の既定ブランチ）を優先する。
 ---@param remote? string
 ---@return string|nil ref "origin/main" など

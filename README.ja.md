@@ -142,7 +142,7 @@
 - ツリーで`m`、差分で`<leader>dm`、または`:AgentReviewMode`で2つのモードを切り替えます。
 - `:AgentReviewBranch`でブランチモードのままレビューを開きます。`:AgentReviewBranch develop`のように別のブランチとも比べられます。
 - 比較元は**分岐点**、つまり`HEAD`とメインブランチのmerge-baseです（プルリクエストの「Files changed」と同じ）。分岐した後に`main`へ入ったコミットは表示されません。
-- メインブランチは`origin/HEAD`、`origin/main`、`origin/master`、`main`、`master`の順に自動で探します。`branch.base`（例: `"origin/develop"`）で指定することもできます。
+- 比較元のブランチは自動で決まります: stacked PR の場合は `branch.<name>.gh-merge-base` や GitHub 上のオープンな PR のベースブランチが使われ（`branch.detect_pr_base = true`、既定）、それ以外は `origin/HEAD`、`origin/main`、`origin/master`、`main`、`master` の順に探します。`branch.base`（例: `"origin/develop"`）で指定することもできます。
 - `main`上では、まだpushしていない変更（`origin/main`との差分）を表示します。
 - 未コミットの変更が何も無い時に`<leader>dr`を押すと、そのままブランチモードで開くため、エージェントがコミットした内容も読めます。
 
@@ -449,8 +449,9 @@ require("agent-review").setup({
     icons = true,         -- file icons from mini.icons / nvim-web-devicons, if installed
   },
   branch = {
-    base = nil,           -- branch mode compares with this branch; nil: origin/HEAD, origin/main, origin/master, main, master
+    base = nil,           -- branch mode compares with this branch; nil: open PR base (stacked PRs), then origin/HEAD, origin/main, origin/master, main, master
     remote = "origin",
+    detect_pr_base = true,-- automatically use the open GitHub PR's base branch (or branch.<name>.gh-merge-base)
   },
   tests = {
     hide = false,         -- true: leave test files out of the tree, ]f/[f and the pickers

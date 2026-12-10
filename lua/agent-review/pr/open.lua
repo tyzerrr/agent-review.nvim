@@ -118,7 +118,8 @@ function M.update(s, cb)
 		if not info.from_cache then
 			M.load_comments(s)
 		end
-		if meta.head_sha == pr.head then
+		local base_changed = meta.base_ref ~= pr.meta.base_ref or meta.base_sha ~= pr.meta.base_sha
+		if meta.head_sha == pr.head and not base_changed then
 			return cb(false)
 		end
 		mirror.prepare(pr.repo, meta, function(perr, checkout)
@@ -129,10 +130,15 @@ function M.update(s, cb)
 			if s.closed then
 				return cb(false)
 			end
+			local head_changed = checkout.head ~= pr.head
 			pr.meta = meta
 			pr.head = checkout.head
 			s:set_base(checkout.base)
-			notify(("PR #%d updated to %s"):format(meta.number, checkout.head:sub(1, 8)))
+			if head_changed then
+				notify(("PR #%d updated to %s"):format(meta.number, checkout.head:sub(1, 8)))
+			else
+				notify(("PR #%d base updated (%s)"):format(meta.number, meta.base_ref))
+			end
 			cb(true)
 		end)
 	end)

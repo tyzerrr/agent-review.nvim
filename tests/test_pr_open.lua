@@ -125,6 +125,51 @@ T["refresh picks up new commits pushed to the PR"] = function()
 	eq(state().right.lines, { "package app", "func A() int { return 3 }" })
 end
 
+T["refresh updates the diff when a stacked PR's base branch changes"] = function()
+	-- main <- parent (part1.go) <- child (PR #8: part2.go) を用意する
+	H.git(fx.work, { "switch", "-q", "-c", "parent", fx.main })
+	H.write(fx.work, "part1.go", { "package app", "func P1() {}" })
+	H.git(fx.work, { "add", "part1.go" })
+	H.git(fx.work, { "commit", "-q", "-m", "part 1" })
+	local parent_sha = vim.trim(H.git(fx.work, { "rev-parse", "HEAD" }))
+	H.git(fx.work, { "push", "-q", "origin", "parent" })
+	H.git(fx.work, { "switch", "-q", "-c", "child" })
+	H.write(fx.work, "part2.go", { "package app", "func P2() {}" })
+	H.git(fx.work, { "add", "part2.go" })
+	H.git(fx.work, { "commit", "-q", "-m", "part 2" })
+	local child_sha = vim.trim(H.git(fx.work, { "rev-parse", "HEAD" }))
+	H.git(fx.work, { "push", "-q", "origin", "HEAD:refs/pull/8/head" })
+	H.git(fx.work, { "switch", "-q", "main" })
+
+	-- 最初はベースが main だったとして開く（part1.go と part2.go の両方が出る）
+	set_gh({
+		{
+			match = { "repos/o/r/pulls/8" },
+			headers = { ETag = '"b1"' },
+			body = pull(8, child_sha, { head = { ref = "child", sha = child_sha }, base = { ref = "main", sha = fx.main } }),
+		},
+	})
+	child.cmd("AgentReviewPR 8")
+	eq(wait_session(), true)
+	eq(state().files, { "part1.go", "part2.go" })
+
+	-- ベースが parent に変更された後、refresh で part2.go だけになる
+	set_gh({
+		{
+			match = { "repos/o/r/pulls/8" },
+			headers = { ETag = '"b2"' },
+			body = pull(8, child_sha, { head = { ref = "child", sha = child_sha }, base = { ref = "parent", sha = parent_sha } }),
+		},
+	})
+	child.cmd("AgentReviewRefresh")
+	eq(child.lua([[local sha = ...
+		return vim.wait(20000, function()
+			return require("agent-review")._session.base_sha == sha
+		end, 20)]], { parent_sha }), true)
+	child.lua("vim.wait(100)")
+	eq(state().files, { "part2.go" })
+end
+
 T["refresh asks GitHub with the cached ETag"] = function()
 	child.cmd("AgentReviewPR 7")
 	wait_session()

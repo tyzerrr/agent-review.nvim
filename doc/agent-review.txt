@@ -162,7 +162,7 @@ Actions and their <Plug> mappings:
     winbar = true,
     picker = "auto",            -- "auto" | "telescope" | "ui_select"
     tree = { enabled = true, width = 32, follow_cursor = true, icons = true },
-    branch = { base = nil, remote = "origin" },
+    branch = { base = nil, remote = "origin", detect_pr_base = true },
     tests = { hide = false, patterns = nil, extra_patterns = {} },
     auto_refresh = { enabled = true, debounce = 200,    -- or false
                      follow_base = true },
@@ -220,9 +220,11 @@ By default the review compares the working tree with HEAD ("Uncommitted"),
 so a commit makes its files leave the review. Branch mode compares with the
 fork point instead: the merge-base of HEAD and the main branch, like a pull
 request's "Files changed". Committed and uncommitted work both show, and a
-commit only updates the status. The main branch is `branch.base`, or the
-first of `origin/HEAD`, `origin/main`, `origin/master`, `main`, `master`
-that exists. Switch with `m` in the tree, <leader>dm, |:AgentReviewMode|,
+commit only updates the status. The base branch is `branch.base`, or for
+stacked PRs `branch.<name>.gh-merge-base` / the open GitHub PR's base branch
+(when `branch.detect_pr_base` is true), or the first of `origin/HEAD`,
+`origin/main`, `origin/master`, `main`, `master` that exists. Switch with `m`
+in the tree, <leader>dm, |:AgentReviewMode|,
 or open it with |:AgentReviewBranch|. When nothing is uncommitted, opening
 the review goes to branch mode directly.
 

@@ -866,6 +866,8 @@ function Session:set_mode(ctx)
 	self.mode = ctx.mode
 	self.base = ctx.base
 	self.label = ctx.label
+	self.opts.explicit_base = ctx.explicit_base
+	self.opts.base_source = ctx.base_source
 	self:set_base(ctx.base_sha)
 	-- 同じコミットでも見出し（モード名）は変わるので描き直す。
 	tree_view.render(self)
