@@ -32,9 +32,11 @@ M.defaults = {
 	},
 	-- ブランチモード（:AgentReviewBranch、ツリーで m）。ブランチが分岐した地点からの変更を、commit済みも含めて見る。
 	branch = {
-		-- 分岐元のブランチ。nil なら <remote>/HEAD → <remote>/main → <remote>/master → main → master の順に探す。
+		-- 分岐元のブランチ。nil なら開いているPRのベース → <remote>/HEAD → <remote>/main → <remote>/master → main → master の順に探す。
 		base = nil,
 		remote = "origin",
+		-- true なら現在のブランチに紐づくオープンなPRのベースブランチを自動で使う（stacked PR 対応）。
+		detect_pr_base = true,
 	},
 	tests = {
 		-- true: テストファイルをツリー・]f・ピッカーから外し、実装だけをレビューする。

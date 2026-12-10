@@ -67,10 +67,18 @@ function M.prepare(repo, meta, cb)
 
 		local pr_ref = ("refs/agent-review/pr/%d"):format(n)
 		local base_ref = ("refs/agent-review/base/%d"):format(n)
-		-- PRの先頭が前回取ってきたものと同じなら、通信（fetch）を省く。開き直しが速くなる。
-		local have_ok, have = await({ "rev-parse", "--verify", "--quiet", pr_ref }, dirs.mirror)
+		-- PRの先頭とマージ先が前回取ってきたものと同じなら、通信（fetch）を省く。開き直しが速くなる。
+		local have_pr_ok, have_pr = await({ "rev-parse", "--verify", "--quiet", pr_ref }, dirs.mirror)
+		local have_base_ok, have_base = await({ "rev-parse", "--verify", "--quiet", base_ref }, dirs.mirror)
+		local pr_fresh = meta.head_sha and have_pr_ok and have_pr == meta.head_sha
+		local base_fresh = have_base_ok and (not meta.base_sha or have_base == meta.base_sha)
+		if not base_fresh and meta.state ~= "OPEN" and meta.base_sha then
+			-- マージ済み・クローズ済みのPRは記録済みの base_sha を使うので、ローカルにあれば再fetchしない。
+			base_fresh = await({ "cat-file", "-e", meta.base_sha .. "^{commit}" }, dirs.mirror)
+		end
+		local base_ref_current = have_base_ok
 		local ok, e
-		if not (meta.head_sha and have_ok and have == meta.head_sha) then
+		if not (pr_fresh and base_fresh) then
 			ok, _, e = await({
 				"fetch",
 				"--quiet",
@@ -79,6 +87,26 @@ function M.prepare(repo, meta, cb)
 				("+refs/pull/%d/head:%s"):format(n, pr_ref),
 				("+refs/heads/%s:%s"):format(meta.base_ref, base_ref),
 			}, dirs.mirror)
+			if ok then
+				base_ref_current = true
+			elseif meta.base_sha then
+				-- stacked PRの親ブランチがマージ後に削除済み等の場合、PRの先頭と記録済みbase_shaを取る。
+				base_ref_current = false
+				await({ "update-ref", "-d", base_ref }, dirs.mirror)
+				ok, _, e = await({
+					"fetch",
+					"--quiet",
+					"--no-tags",
+					"origin",
+					("+refs/pull/%d/head:%s"):format(n, pr_ref),
+				}, dirs.mirror)
+				if ok then
+					local has_base = await({ "cat-file", "-e", meta.base_sha .. "^{commit}" }, dirs.mirror)
+					if not has_base then
+						await({ "fetch", "--quiet", "--no-tags", "origin", meta.base_sha }, dirs.mirror)
+					end
+				end
+			end
 			if not ok then
 				return ("could not fetch PR #%d: %s"):format(n, e)
 			end
@@ -86,9 +114,9 @@ function M.prepare(repo, meta, cb)
 		local _, head = await({ "rev-parse", pr_ref }, dirs.mirror)
 
 		-- マージ済みのPRはマージ先がPRを含むので、今のマージ先とのmerge-baseでは差分が消える。
-		-- GitHubが記録しているその時のマージ先のコミットを使う。
+		-- また、ベースブランチが削除済みのstacked PRでもGitHubが記録しているマージ先のコミットを使う。
 		local target = base_ref
-		if meta.state ~= "OPEN" and meta.base_sha then
+		if (meta.state ~= "OPEN" or not base_ref_current) and meta.base_sha then
 			local has = await({ "cat-file", "-e", meta.base_sha .. "^{commit}" }, dirs.mirror)
 			if has then
 				target = meta.base_sha

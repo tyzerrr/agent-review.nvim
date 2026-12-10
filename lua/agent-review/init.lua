@@ -87,8 +87,15 @@ function M.resolve(base, root)
 	return { root = root, base = base, base_sha = sha, mode = base == "HEAD" and "working" or "rev", label = base }
 end
 
+local function same_branch_name(ref, cur, remote)
+	if not (ref and cur) then
+		return false
+	end
+	return ref == cur or ref == (remote .. "/" .. cur)
+end
+
 ---ブランチモードの比較元（分岐元ブランチとの merge-base）を解決する。
----@param ref? string 分岐元のブランチ。nil なら branch.base か自動検出
+---@param ref? string 分岐元のブランチ。nil なら branch.base か自動検出（stacked PR のベース優先）
 ---@return AgentReviewContext|nil, string|nil err
 function M.resolve_branch(ref, root)
 	root = root or detect_root()
@@ -96,26 +103,72 @@ function M.resolve_branch(ref, root)
 		return nil, "not inside a git repository"
 	end
 	local opts = config.options.branch or {}
+	local remote = opts.remote or "origin"
 	if git.unborn(root) then
 		return nil, "no commits yet; branch mode needs at least one commit"
 	end
-	ref = ref or opts.base or git.default_branch(root, opts.remote)
+	local explicit = ref ~= nil or opts.base ~= nil
+	ref = ref or opts.base
+	local sha, source
+	if not explicit and opts.detect_pr_base ~= false then
+		local cur = git.current_branch(root)
+		local default_ref = git.default_branch(root, remote)
+		local default_name = default_ref and default_ref:gsub("^" .. vim.pesc(remote .. "/"), "")
+		if cur and cur ~= default_name then
+			local hint = git.branch_config(root, cur, "gh-merge-base")
+			if hint then
+				local r, s = git.resolve_branch_ref(root, hint, remote)
+				if r and s and not same_branch_name(r, cur, remote) then
+					ref, sha, source = r, s, "git_config"
+				end
+			end
+			if not ref then
+				local cached = require("agent-review.pr.branch_base").cached(root, cur)
+				if cached and type(cached.base_ref) == "string" then
+					local r, s = git.resolve_branch_ref(root, cached.base_ref, remote)
+					if r and s and not same_branch_name(r, cur, remote) then
+						ref, sha, source = r, s, "pr_cache"
+					end
+				end
+			end
+		end
+		if not ref then
+			ref, source = default_ref, "default"
+		end
+	elseif not ref then
+		ref, source = git.default_branch(root, remote), "default"
+	end
 	if not ref then
 		return nil, 'could not find the branch to compare with; set branch.base (e.g. "origin/main")'
 	end
-	if not git.resolve_rev(root, ref) then
-		return nil, "unknown branch: " .. ref
-	end
-	local sha = git.merge_base(root, "HEAD", ref)
 	if not sha then
-		return nil, "no common ancestor with " .. ref
+		if not git.resolve_rev(root, ref) then
+			return nil, "unknown branch: " .. ref
+		end
+		sha = git.merge_base(root, "HEAD", ref)
+		if not sha then
+			return nil, "no common ancestor with " .. ref
+		end
 	end
-	return { root = root, base = ref, base_sha = sha, mode = "branch", label = ref .. " (fork point)" }
+	return {
+		root = root,
+		base = ref,
+		base_sha = sha,
+		mode = "branch",
+		label = ref .. " (fork point)",
+		explicit_base = explicit,
+		base_source = source,
+	}
 end
 
 local function new_session(ctx)
 	local Session = require("agent-review.session")
-	local s = Session.new(ctx.root, ctx.base, ctx.base_sha, { mode = ctx.mode, label = ctx.label })
+	local s = Session.new(ctx.root, ctx.base, ctx.base_sha, {
+		mode = ctx.mode,
+		label = ctx.label,
+		explicit_base = ctx.explicit_base,
+		base_source = ctx.base_source,
+	})
 	s:refresh_files()
 	return s
 end
@@ -123,6 +176,8 @@ end
 local function discard(s)
 	pcall(api.nvim_del_augroup_by_id, s.augroup)
 end
+
+local detect_pr_base
 
 ---@param base? string 比較元のrev。省略時はconfig.base
 ---@param opts? { path?: string, mode?: "branch", branch?: string } path: 最初に表示するroot相対パス
@@ -183,6 +238,7 @@ function M.open(base, opts)
 	M._session = s
 	s:open(initial)
 	emit("AgentReviewOpen", s)
+	detect_pr_base(s)
 end
 
 ---レビューを（必要なら開いて）指定ファイル・行へ移動する。ピッカーからの遷移先。
@@ -412,6 +468,59 @@ local function refresh_session(s)
 	s.notified_empty = empty
 end
 
+---ブランチモードで明示指定がない時、現在のブランチのPRのベースブランチを非同期で確認して追従する。
+detect_pr_base = function(s)
+	local opts = config.options.branch or {}
+	if s.pr or s.mode ~= "branch" or s.opts.explicit_base or opts.detect_pr_base == false then
+		return
+	end
+	local remote = opts.remote or "origin"
+	local cur = git.current_branch(s.root)
+	if not cur then
+		return
+	end
+	local default_ref = git.default_branch(s.root, remote)
+	local default_name = default_ref and default_ref:gsub("^" .. vim.pesc(remote .. "/"), "")
+	if cur == default_name then
+		return
+	end
+	require("agent-review.pr.branch_base").fetch(s.root, cur, function(info, err)
+		if err or not (s:valid() and M._session == s and s.mode == "branch" and not s.opts.explicit_base) then
+			return
+		end
+		if git.current_branch(s.root) ~= cur then
+			return
+		end
+		local ref, sha, source
+		if info and type(info.base_ref) == "string" then
+			local r, m = git.resolve_branch_ref(s.root, info.base_ref, remote)
+			if r and m and not same_branch_name(r, cur, remote) then
+				ref, sha, source = r, m, "pr"
+			end
+		elseif (s.opts.base_source == "pr_cache" or s.opts.base_source == "pr") and default_ref then
+			local m = git.merge_base(s.root, "HEAD", default_ref)
+			if m then
+				ref, sha, source = default_ref, m, "default"
+			end
+		end
+		if not (ref and sha) or (ref == s.base and sha == s.base_sha) then
+			return
+		end
+		s:set_mode({
+			mode = "branch",
+			base = ref,
+			base_sha = sha,
+			label = ref .. " (fork point)",
+			explicit_base = false,
+			base_source = source,
+		})
+		refresh_session(s)
+		if info and info.number then
+			notify(("comparing with PR #%d base: %s"):format(info.number, ref))
+		end
+	end)
+end
+
 ---未commitの変更だけ ⇔ ブランチ全体 を切り替える。
 M.toggle_mode = with_session(function(s)
 	if s.pr then
@@ -433,6 +542,7 @@ M.toggle_mode = with_session(function(s)
 		s:show(s.review_files[1].path)
 		s:focus_first_hunk(s.review_files[1].path)
 	end
+	detect_pr_base(s)
 end)
 
 ---ツリーのカーソル行を開く（フォルダなら畳む／開く）。
@@ -463,6 +573,8 @@ M.refresh = with_session(function(s)
 				refresh_session(s)
 			end
 		end)
+	elseif s.mode == "branch" then
+		detect_pr_base(s)
 	end
 end)
 

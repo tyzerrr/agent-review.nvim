@@ -109,7 +109,12 @@ end
 ---@param cb fun(changed: boolean)
 function M.update(s, cb)
 	local pr = s.pr
+	pr._update_seq = (pr._update_seq or 0) + 1
+	local seq = pr._update_seq
 	fetch_meta(pr.repo, pr.meta.number, function(err, meta, info)
+		if s.closed or pr._update_seq ~= seq then
+			return cb(false)
+		end
 		if err then
 			notify(err, vim.log.levels.WARN)
 			return cb(false)
@@ -118,21 +123,27 @@ function M.update(s, cb)
 		if not info.from_cache then
 			M.load_comments(s)
 		end
-		if meta.head_sha == pr.head then
+		local base_changed = meta.base_ref ~= pr.meta.base_ref or meta.base_sha ~= pr.meta.base_sha
+		if meta.head_sha == pr.head and not base_changed then
 			return cb(false)
 		end
 		mirror.prepare(pr.repo, meta, function(perr, checkout)
+			if s.closed or pr._update_seq ~= seq then
+				return cb(false)
+			end
 			if perr then
 				notify(perr, vim.log.levels.WARN)
 				return cb(false)
 			end
-			if s.closed then
-				return cb(false)
-			end
+			local head_changed = checkout.head ~= pr.head
 			pr.meta = meta
 			pr.head = checkout.head
 			s:set_base(checkout.base)
-			notify(("PR #%d updated to %s"):format(meta.number, checkout.head:sub(1, 8)))
+			if head_changed then
+				notify(("PR #%d updated to %s"):format(meta.number, checkout.head:sub(1, 8)))
+			else
+				notify(("PR #%d base updated (%s)"):format(meta.number, meta.base_ref))
+			end
 			cb(true)
 		end)
 	end)

@@ -145,7 +145,7 @@ By default the review shows what isn't committed yet (against `HEAD`), so once t
 - `m` in the tree, `<leader>dm` in the diff, or `:AgentReviewMode` switches between the two.
 - `:AgentReviewBranch` opens the review in branch mode directly; `:AgentReviewBranch develop` compares with another branch.
 - The base is the **fork point**: the merge-base of `HEAD` and the main branch, like a pull request's "Files changed". Commits that landed on `main` after you branched don't show up.
-- The main branch is found automatically: `origin/HEAD`, then `origin/main`, `origin/master`, `main`, `master`. Set `branch.base` (for example `"origin/develop"`) to choose it yourself.
+- The main branch is found automatically: for stacked PRs, the branch's `branch.<name>.gh-merge-base` or open GitHub PR base branch is used (when `branch.detect_pr_base = true`, the default); otherwise `origin/HEAD`, then `origin/main`, `origin/master`, `main`, `master`. Set `branch.base` (for example `"origin/develop"`) to choose it yourself.
 - On `main` itself, branch mode shows what isn't pushed yet (against `origin/main`).
 - When there are no uncommitted changes, `<leader>dr` opens branch mode right away, so you can still read what the agent committed.
 
@@ -452,8 +452,9 @@ require("agent-review").setup({
     icons = true,         -- file icons from mini.icons / nvim-web-devicons, if installed
   },
   branch = {
-    base = nil,           -- branch mode compares with this branch; nil: origin/HEAD, origin/main, origin/master, main, master
+    base = nil,           -- branch mode compares with this branch; nil: open PR base (stacked PRs), then origin/HEAD, origin/main, origin/master, main, master
     remote = "origin",
+    detect_pr_base = true,-- automatically use the open GitHub PR's base branch (or branch.<name>.gh-merge-base)
   },
   tests = {
     hide = false,         -- true: leave test files out of the tree, ]f/[f and the pickers

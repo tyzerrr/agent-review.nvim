@@ -180,4 +180,125 @@ T["is not offered for pull requests"] = function()
 	eq(session("mode"), "branch")
 end
 
+-- main <- part1 (part1.lua) <- part2 (part2.lua) の stacked ブランチ構成を作る。
+local function setup_stacked_repo()
+	local root = H.make_repo({ ["base.lua"] = { "return 1" } })
+	H.git(root, { "switch", "-q", "-c", "part1" })
+	H.write(root, "part1.lua", { "return 'part1'" })
+	H.git(root, { "add", "part1.lua" })
+	H.git(root, { "commit", "-q", "-m", "part 1" })
+	local part1_sha = vim.trim(H.git(root, { "rev-parse", "HEAD" }))
+	H.git(root, { "switch", "-q", "-c", "part2" })
+	H.write(root, "part2.lua", { "return 'part2'" })
+	H.git(root, { "add", "part2.lua" })
+	H.git(root, { "commit", "-q", "-m", "part 2" })
+	child.lua("vim.cmd.cd(...)", { root })
+	return root, part1_sha
+end
+
+T["stacked PR: branch mode uses branch.<name>.gh-merge-base when set"] = function()
+	local root, part1_sha = setup_stacked_repo()
+	H.git(root, { "config", "branch.part2.gh-merge-base", "part1" })
+	child.cmd("AgentReviewBranch")
+	eq(session("base"), "part1")
+	eq(session("base_sha"), part1_sha)
+	eq(review_paths(), { "part2.lua" })
+end
+
+T["stacked PR: branch mode detects the open PR's base branch from GitHub and caches it"] = function()
+	local root, part1_sha = setup_stacked_repo()
+	H.git(root, { "remote", "add", "origin", "https://github.com/o/r.git" })
+	local state_dir = vim.fn.resolve(vim.fn.tempname())
+	local gh_dir = H.fake_gh({
+		{
+			match = { "graphql", "pullRequests" },
+			body = {
+				data = {
+					repository = {
+						pullRequests = {
+							nodes = {
+								-- 別 fork の同名ブランチ PR は無視し、同一オーナーの PR を採用する
+								{ number = 99, baseRefName = "main", headRepositoryOwner = { login = "someone-else" } },
+								{ number = 42, baseRefName = "part1", headRepositoryOwner = { login = "O" } },
+							},
+						},
+					},
+				},
+			},
+		},
+	})
+	child.lua(
+		[[
+		local gh, state, gh_dir = ...
+		vim.env.FAKE_GH_DIR = gh_dir
+		require("agent-review").setup({ pr = { gh = gh, state_dir = state } })
+	]],
+		{ H.FAKE_GH, state_dir, gh_dir }
+	)
+	-- 未commitが無いので :AgentReview から自動でブランチモードへ入り、非同期で PR #42 のベース (part1) に切り替わる
+	child.cmd("AgentReview")
+	eq(wait_for(("require('agent-review')._session.base_sha == %q"):format(part1_sha)), true)
+	eq(session("base"), "part1")
+	eq(review_paths(), { "part2.lua" })
+	-- 2回目はキャッシュから即座に part1 で開く（ネットワークが失敗しても維持される）
+	child.lua([[require("agent-review").close()]])
+	local offline_dir = H.fake_gh({ { match = { "graphql" }, exit = 1, stderr = "offline" } })
+	child.lua("vim.env.FAKE_GH_DIR = ...", { offline_dir })
+	child.cmd("AgentReviewBranch")
+	eq(session("base"), "part1")
+	eq(session("base_sha"), part1_sha)
+	eq(review_paths(), { "part2.lua" })
+end
+
+T["stacked PR: explicit base argument or branch.base overrides PR base detection"] = function()
+	local root = setup_stacked_repo()
+	H.git(root, { "config", "branch.part2.gh-merge-base", "part1" })
+	child.cmd("AgentReviewBranch main")
+	eq(session("base"), "main")
+	eq(review_paths(), { "part1.lua", "part2.lua" })
+	child.lua([[require("agent-review").close()]])
+	child.lua([[require("agent-review").setup({ branch = { base = "main" } })]])
+	child.cmd("AgentReviewBranch")
+	eq(session("base"), "main")
+	eq(review_paths(), { "part1.lua", "part2.lua" })
+end
+
+T["stacked PR: branch.detect_pr_base = false disables PR base detection"] = function()
+	local root = setup_stacked_repo()
+	H.git(root, { "config", "branch.part2.gh-merge-base", "part1" })
+	child.lua([[require("agent-review").setup({ branch = { detect_pr_base = false } })]])
+	child.cmd("AgentReviewBranch")
+	eq(session("base"), "main")
+	eq(review_paths(), { "part1.lua", "part2.lua" })
+end
+
+T["stacked PR: picks the closer merge-base between local and remote parent branches"] = function()
+	local origin = vim.fn.resolve(vim.fn.tempname())
+	vim.fn.mkdir(origin, "p")
+	H.git(origin, { "init", "-q", "--bare", "-b", "main" })
+	local root = H.make_repo({ ["base.lua"] = { "return 1" } })
+	H.git(root, { "remote", "add", "origin", origin })
+	H.git(root, { "push", "-q", "origin", "main" })
+	H.git(root, { "switch", "-q", "-c", "part1" })
+	H.write(root, "part1.lua", { "return 1" })
+	H.git(root, { "add", "part1.lua" })
+	H.git(root, { "commit", "-q", "-m", "part 1 v1" })
+	H.git(root, { "push", "-q", "origin", "part1" })
+	-- ローカルの part1 にさらにコミットを積み（未push）、part2 をそこから切る
+	H.write(root, "part1_extra.lua", { "return 2" })
+	H.git(root, { "add", "part1_extra.lua" })
+	H.git(root, { "commit", "-q", "-m", "part 1 v2 (local)" })
+	local local_part1_sha = vim.trim(H.git(root, { "rev-parse", "HEAD" }))
+	H.git(root, { "switch", "-q", "-c", "part2" })
+	H.write(root, "part2.lua", { "return 'part2'" })
+	H.git(root, { "add", "part2.lua" })
+	H.git(root, { "commit", "-q", "-m", "part 2" })
+	H.git(root, { "config", "branch.part2.gh-merge-base", "part1" })
+	child.lua("vim.cmd.cd(...)", { root })
+	child.cmd("AgentReviewBranch")
+	eq(session("base"), "part1")
+	eq(session("base_sha"), local_part1_sha)
+	eq(review_paths(), { "part2.lua" })
+end
+
 return T
