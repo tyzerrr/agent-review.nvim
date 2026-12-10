@@ -216,7 +216,11 @@ T["stacked PR: branch mode detects the open PR's base branch from GitHub and cac
 				data = {
 					repository = {
 						pullRequests = {
-							nodes = { { number = 42, baseRefName = "part1" } },
+							nodes = {
+								-- 別 fork の同名ブランチ PR は無視し、同一オーナーの PR を採用する
+								{ number = 99, baseRefName = "main", headRepositoryOwner = { login = "someone-else" } },
+								{ number = 42, baseRefName = "part1", headRepositoryOwner = { login = "O" } },
+							},
 						},
 					},
 				},

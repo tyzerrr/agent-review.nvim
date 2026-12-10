@@ -72,6 +72,10 @@ function M.prepare(repo, meta, cb)
 		local have_base_ok, have_base = await({ "rev-parse", "--verify", "--quiet", base_ref }, dirs.mirror)
 		local pr_fresh = meta.head_sha and have_pr_ok and have_pr == meta.head_sha
 		local base_fresh = have_base_ok and (not meta.base_sha or have_base == meta.base_sha)
+		if not base_fresh and meta.state ~= "OPEN" and meta.base_sha then
+			-- マージ済み・クローズ済みのPRは記録済みの base_sha を使うので、ローカルにあれば再fetchしない。
+			base_fresh = await({ "cat-file", "-e", meta.base_sha .. "^{commit}" }, dirs.mirror)
+		end
 		local base_ref_current = have_base_ok
 		local ok, e
 		if not (pr_fresh and base_fresh) then

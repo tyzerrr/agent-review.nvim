@@ -8,8 +8,8 @@ local M = {}
 local QUERY = [[
 query($owner: String!, $name: String!, $head: String!) {
   repository(owner: $owner, name: $name) {
-    pullRequests(headRefName: $head, states: [OPEN], first: 1, orderBy: { field: UPDATED_AT, direction: DESC }) {
-      nodes { number baseRefName }
+    pullRequests(headRefName: $head, states: [OPEN], first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes { number baseRefName headRepositoryOwner { login } }
     }
   }
 }
@@ -18,6 +18,8 @@ query($owner: String!, $name: String!, $head: String!) {
 local function cache_key(repo, branch)
 	return ("%s/branch-base/%s"):format(repo.key, vim.fn.sha256(branch):sub(1, 16))
 end
+
+local request_seq = {}
 
 ---@class AgentReviewBranchBase
 ---@field base_ref string|false false はオープンなPRが無いことを確認済み
@@ -50,18 +52,32 @@ function M.fetch(root, branch, cb)
 	if not repo then
 		return cb(nil)
 	end
+	local key = cache_key(repo, branch)
+	local seq = (request_seq[key] or 0) + 1
+	request_seq[key] = seq
+	local want_owner = repo.owner:lower()
 	gh.graphql(QUERY, { owner = repo.owner, name = repo.name, head = branch }, function(err, data)
+		if request_seq[key] ~= seq then
+			return
+		end
 		if err then
 			return cb(nil, err)
 		end
 		local nodes = (((data or {}).repository or {}).pullRequests or {}).nodes or {}
-		local node = nodes[1]
-		if node and node.baseRefName and node.baseRefName ~= "" then
-			local val = { base_ref = node.baseRefName, number = node.number }
-			store.put(cache_key(repo, branch), val)
+		local matched
+		for _, node in ipairs(nodes) do
+			local owner = ((node.headRepositoryOwner or {}).login or ""):lower()
+			if owner == want_owner and node.baseRefName and node.baseRefName ~= "" then
+				matched = node
+				break
+			end
+		end
+		if matched then
+			local val = { base_ref = matched.baseRefName, number = matched.number }
+			store.put(key, val)
 			return cb(val)
 		end
-		store.put(cache_key(repo, branch), { base_ref = false })
+		store.put(key, { base_ref = false })
 		cb(nil)
 	end, { hostname = repo.host })
 end

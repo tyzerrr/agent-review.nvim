@@ -497,7 +497,7 @@ detect_pr_base = function(s)
 			if r and m and not same_branch_name(r, cur, remote) then
 				ref, sha, source = r, m, "pr"
 			end
-		elseif s.opts.base_source == "pr_cache" and default_ref then
+		elseif (s.opts.base_source == "pr_cache" or s.opts.base_source == "pr") and default_ref then
 			local m = git.merge_base(s.root, "HEAD", default_ref)
 			if m then
 				ref, sha, source = default_ref, m, "default"
