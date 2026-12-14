@@ -424,10 +424,8 @@ function M.step(s, delta, count)
 	pcall(api.nvim_win_set_cursor, win, { math.min(math.max(target.line, 1), last), 0 })
 	api.nvim_win_call(win, function()
 		vim.cmd("normal! zz")
-		if vim.wo.diff then
-			vim.cmd("syncbind")
-		end
 	end)
+	require("agent-review.scrollbind").align(win)
 end
 
 local REVIEW_STATES = {
