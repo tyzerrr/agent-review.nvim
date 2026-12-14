@@ -263,6 +263,75 @@ T["follow"]["follows an LSP-style jump (vim.lsp.util.show_document)"] = function
 	eq(s.left.diff, true)
 end
 
+local function lsp_jump(path, line)
+	child.lua(
+		[[
+		local path, line = ...
+		vim.lsp.util.show_document({ uri = vim.uri_from_fname(path), range = {
+			start = { line = line - 1, character = 0 }, ["end"] = { line = line - 1, character = 0 } } },
+			"utf-8", { focus = true })
+	]],
+		{ path, line }
+	)
+	-- sync() は揃え直しを vim.schedule で後回しにするので、それが走るまで待つ。
+	child.lua("vim.wait(50)")
+end
+
+local function right_pos()
+	return child.lua([[
+		local s = require("agent-review")._session
+		local buf = vim.api.nvim_win_get_buf(s.right_win)
+		return { vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t"), vim.api.nvim_win_get_cursor(s.right_win)[1] }
+	]])
+end
+
+local function jump_keys(keys)
+	child.type_keys(keys)
+	child.lua("vim.wait(50)")
+end
+
+T["follow"]["<C-o>/<C-i> walk back and forth through LSP jumps into unchanged files"] = function()
+	local root = setup_repo()
+	H.write(root, "d.lua", { "-- unchanged too", "return 4" })
+	H.git(root, { "add", "d.lua" })
+	H.git(root, { "commit", "-q", "-m", "d" })
+	child.lua([[require("agent-review").open()]])
+	eq(right_pos(), { "a.lua", 2 })
+	lsp_jump(root .. "/c.lua", 2)
+	lsp_jump(root .. "/d.lua", 2)
+	eq(right_pos(), { "d.lua", 2 })
+	jump_keys("<C-o>")
+	eq(right_pos(), { "c.lua", 2 })
+	jump_keys("<C-o>")
+	eq(right_pos(), { "a.lua", 2 })
+	jump_keys("<C-i>")
+	eq(right_pos(), { "c.lua", 2 })
+	jump_keys("<C-i>")
+	eq(right_pos(), { "d.lua", 2 })
+end
+
+T["follow"]["aligns the base window's scroll with the working window after an LSP jump"] = function()
+	local base, work = {}, { "-- inserted at the top" }
+	for i = 1, 200 do
+		table.insert(base, "line " .. i)
+		table.insert(work, "line " .. i)
+	end
+	local root = H.make_repo({ ["a.lua"] = { "return 1" }, ["long.lua"] = base })
+	H.write(root, "a.lua", { "return 2" })
+	H.write(root, "long.lua", work)
+	child.lua("vim.cmd.cd(...)", { root })
+	child.lua([[require("agent-review").open()]])
+	lsp_jump(root .. "/long.lua", 151)
+	local tops = child.lua([[
+		local s = require("agent-review")._session
+		local function top(win) return vim.fn.getwininfo(win)[1].topline end
+		return { top(s.left_win), top(s.right_win) }
+	]])
+	eq(tops[1] > 100, true)
+	-- 作業ツリー側は先頭に1行多いので、同じ内容の行が並ぶ時の左の先頭行は1つ小さい。
+	eq(tops[1], tops[2] - 1)
+end
+
 T["follow"]["uses the old path as base for renamed files"] = function()
 	local root = H.make_repo({ ["old.lua"] = { "a", "b", "c", "d", "e" } })
 	H.git(root, { "mv", "old.lua", "renamed.lua" })

@@ -3,6 +3,7 @@ local config = require("agent-review.config")
 local git = require("agent-review.git")
 local highlight = require("agent-review.highlight")
 local keymaps = require("agent-review.keymaps")
+local scrollbind = require("agent-review.scrollbind")
 local testfiles = require("agent-review.testfiles")
 local tree = require("agent-review.tree")
 local tree_view = require("agent-review.tree_view")
@@ -400,10 +401,8 @@ function Session:sync()
 	end
 	-- LSPジャンプはバッファ表示の後でカーソルを動かすので、その後で左右のスクロールを揃える。
 	vim.schedule(function()
-		if self:valid() and vim.wo[self.right_win].diff then
-			api.nvim_win_call(self.right_win, function()
-				vim.cmd("syncbind")
-			end)
+		if self:valid() then
+			scrollbind.align(self.right_win)
 		end
 	end)
 end
@@ -437,12 +436,11 @@ end
 function Session:focus_lines(work_lnum, base_lnum, focus_win)
 	pcall(api.nvim_win_set_cursor, self.right_win, { clamp_line(self.right_win, work_lnum), 0 })
 	pcall(api.nvim_win_set_cursor, self.left_win, { clamp_line(self.left_win, base_lnum), 0 })
-	api.nvim_win_call(focus_win or self.right_win, function()
+	focus_win = focus_win or self.right_win
+	api.nvim_win_call(focus_win, function()
 		vim.cmd("normal! zz")
-		if vim.wo.diff then
-			vim.cmd("syncbind")
-		end
 	end)
+	scrollbind.align(focus_win)
 end
 
 function Session:focus_first_hunk(rel, focus_win)
