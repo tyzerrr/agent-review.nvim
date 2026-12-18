@@ -33,7 +33,7 @@ local diff_previewer = previewers.new_buffer_previewer({
 	end,
 })
 
-local function open(title, items, opts)
+local function open(title, items, opts, on_select)
 	opts = opts or {}
 	if #items == 0 then
 		return vim.notify("[agent-review] no changes", vim.log.levels.INFO)
@@ -61,7 +61,7 @@ local function open(title, items, opts)
 					local entry = action_state.get_selected_entry()
 					actions.close(prompt_bufnr)
 					if entry then
-						picker.select(entry.value)
+						(on_select or picker.select)(entry.value)
 					end
 				end)
 				return true
@@ -70,8 +70,9 @@ local function open(title, items, opts)
 		:find()
 end
 
-function M.files(opts)
-	open("Agent Review: changed files", picker.items(), opts)
+---@param on_select? fun(item: AgentReviewPickerItem) 省略時はレビューのその位置を開く
+function M.files(opts, on_select)
+	open("Agent Review: changed files", picker.items(), opts, on_select)
 end
 
 function M.hunks(opts)

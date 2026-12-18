@@ -263,6 +263,30 @@ function M.activate(s)
 	api.nvim_set_current_win(s.right_win)
 end
 
+---ファイルの行を見えるようにして（畳んだフォルダは開く）ツリーのカーソルを置き、diffを右に出す。
+---@param s AgentReviewSession
+---@param rel string
+function M.reveal(s, rel)
+	if not M.is_open(s) then
+		return
+	end
+	for dir in pairs(s.tree_collapsed) do
+		if rel:sub(1, #dir + 1) == dir .. "/" then
+			s.tree_collapsed[dir] = nil
+		end
+	end
+	M.render(s)
+	local lnum = s.tree_render.file_line[rel]
+	if not lnum then
+		return
+	end
+	s.tree_moving = true
+	api.nvim_win_set_cursor(s.tree_win, { lnum, 0 })
+	s.tree_moving = false
+	show_node(s, s.tree_render.nodes[lnum])
+	M.mark_current(s)
+end
+
 ---カーソル行のファイル（フォルダなら中の全ファイル）。
 ---@return string[]
 function M.paths_at_cursor(s)

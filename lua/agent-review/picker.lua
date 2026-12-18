@@ -96,7 +96,7 @@ local function use_telescope()
 	return ok
 end
 
-local function ui_select(items, prompt)
+local function ui_select(items, prompt, on_select)
 	if #items == 0 then
 		return vim.notify("[agent-review] no changes", vim.log.levels.INFO)
 	end
@@ -105,14 +105,19 @@ local function ui_select(items, prompt)
 		format_item = function(i)
 			return i.display
 		end,
-	}, M.select)
+	}, function(item)
+		if item then
+			(on_select or M.select)(item)
+		end
+	end)
 end
 
-function M.pick()
+---@param on_select? fun(item: AgentReviewPickerItem) 省略時はレビューのその位置を開く
+function M.pick(on_select)
 	if use_telescope() then
-		return require("agent-review.telescope").files()
+		return require("agent-review.telescope").files(nil, on_select)
 	end
-	ui_select(M.items(), "Agent Review: changed files")
+	ui_select(M.items(), "Agent Review: changed files", on_select)
 end
 
 function M.pick_hunks()

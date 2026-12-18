@@ -158,6 +158,13 @@ M.actions = {
 		end,
 		plug = "tree-open",
 	},
+	tree_find = {
+		desc = "Tree: find a changed file (fuzzy)",
+		fn = function()
+			ar().tree_find()
+		end,
+		plug = "tree-find",
+	},
 	tree_focus = {
 		desc = "Move to the file tree (or back to the diff)",
 		fn = function()
