@@ -120,6 +120,7 @@ M.defaults = {
 		-- ファイルツリーの窓だけに設定されるキー（reviewのキーもここで使える）。
 		tree = {
 			tree_open = { "<CR>", "o" },
+			tree_find = "/",
 			toggle_viewed = "<Tab>",
 			toggle_mode = "m",
 			refresh = "R",

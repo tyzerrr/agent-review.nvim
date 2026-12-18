@@ -130,6 +130,7 @@ When a branch name like `HEAD` moves to another commit (you or the agent commit,
 | --- | --- |
 | `j` / `k` | Move; the diff of the file under the cursor shows on the right (focus stays in the tree) |
 | `<CR>` / `o` | File: jump into the diff at the first change. Folder: fold / unfold |
+| `/` | Fuzzy-find a changed file; the tree jumps to it (opening folded folders) and shows its diff, focus stays in the tree |
 | `<Tab>` | Mark the file as viewed / not viewed (on a folder: every file inside) |
 | `m` | Switch between uncommitted changes and the whole branch |
 | `R` | Refresh |
@@ -168,7 +169,7 @@ The two modes refresh differently when the agent commits:
 | global | `<leader>dl` | Changed files picker |
 | global | `<leader>dh` | Changed hunks picker |
 | global | `<leader>dp` | GitHub pull requests (`:AgentReviewPR`) |
-| tree | `j` / `k`, `<CR>` / `o`, `<Tab>`, `m`, `R`, `q` | See [File tree](#file-tree) |
+| tree | `j` / `k`, `<CR>` / `o`, `/`, `<Tab>`, `m`, `R`, `q` | See [File tree](#file-tree) |
 | review (both sides) | `<leader>de` | Move to the file tree / back to the diff |
 | review (both sides) | `<leader>dm` | Switch between uncommitted changes and the whole branch |
 | review (both sides) | `]f` / `[f` | Next / previous changed file (at its first change) |
@@ -252,6 +253,7 @@ vim.keymap.set("n", "<Tab>", function() require("agent-review").next_file() end)
 | `toggle_mode` | `<Plug>(agent-review-toggle-mode)` | Switch between uncommitted changes and the whole branch |
 | `open_branch` | `<Plug>(agent-review-open-branch)` | Open the review in branch mode |
 | `tree_open` | `<Plug>(agent-review-tree-open)` | Tree: open the file under the cursor in the diff, or fold / unfold the folder |
+| `tree_find` | `<Plug>(agent-review-tree-find)` | Tree: fuzzy-find a changed file and move the tree to it |
 | `tree_focus` | `<Plug>(agent-review-tree-focus)` | Move to the file tree (opening it if closed), or back to the diff |
 | `refresh` | `<Plug>(agent-review-refresh)` | Reload the changed files and the diff |
 | `send_to_claude` | `<Plug>(agent-review-send-to-claude)` (visual) | Send the base selection to Claude Code |
@@ -475,7 +477,7 @@ require("agent-review").setup({
       pr_next_comment = "]r", pr_prev_comment = "[r",
     },
     base = { close = "q", send_to_claude = "<C-l>" },
-    tree = { tree_open = { "<CR>", "o" }, toggle_viewed = "<Tab>", toggle_mode = "m", refresh = "R", close = "q" },
+    tree = { tree_open = { "<CR>", "o" }, tree_find = "/", toggle_viewed = "<Tab>", toggle_mode = "m", refresh = "R", close = "q" },
   },
   pr = {
     gh = "gh",            -- GitHub CLI
@@ -538,6 +540,7 @@ ar.toggle(base?)
 ar.open_branch(branch?)     -- review the whole branch since it left the main branch
 ar.toggle_mode()            -- uncommitted <-> whole branch
 ar.tree_focus()             -- move to the file tree / back to the diff
+ar.tree_find()              -- fuzzy-find a changed file and move the tree to it
 ar.next_file() / ar.prev_file()
 ar.next_hunk() / ar.prev_hunk() -- jump across hunks in all changed files
 ar.pr_next_comment() / ar.pr_prev_comment() -- jump across unresolved PR comments and drafts

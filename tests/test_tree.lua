@@ -246,6 +246,105 @@ T["navigation"]["q in the tree closes the review"] = function()
 	eq(child.lua_get([[vim.fn.bufnr("agent-review://tree")]]), -1)
 end
 
+T["find"] = MiniTest.new_set()
+
+local function stub_select(choice)
+	child.lua(
+		[[
+		local choice = ...
+		vim.ui.select = function(items, _, cb)
+			_G.offered = vim.tbl_map(function(i) return i.path end, items)
+			cb(vim.tbl_filter(function(i) return i.path == choice end, items)[1])
+		end
+	]],
+		{ choice }
+	)
+end
+
+T["find"]["/ in the tree picks a changed file and moves the tree and the diff to it"] = function()
+	local root = setup_repo()
+	open()
+	focus_tree()
+	stub_select("new.lua")
+	child.type_keys("/")
+	eq(child.lua_get("_G.offered"), { "lua/x.lua", "lua/y.lua", "a.lua", "del.lua", "new.lua" })
+	eq(tree_cursor(), 6)
+	eq(right_name(), root .. "/new.lua")
+	-- 選んだ後もツリーで続けて操作できるよう、フォーカスはツリーに残す
+	eq(current_win(), "tree")
+end
+
+T["find"]["opens collapsed folders to reveal the picked file"] = function()
+	local root = setup_repo()
+	open()
+	focus_tree()
+	child.lua([[vim.api.nvim_win_set_cursor(0, { 1, 0 })]])
+	child.type_keys("<CR>")
+	eq(tree_lines()[1], "▸ lua/")
+	stub_select("lua/y.lua")
+	child.type_keys("/")
+	eq(tree_lines()[1], "▾ lua/")
+	eq(tree_cursor(), 3)
+	eq(right_name(), root .. "/lua/y.lua")
+	eq(current_win(), "tree")
+end
+
+T["find"]["cancelling the picker leaves the tree as it was"] = function()
+	local root = setup_repo()
+	open()
+	focus_tree()
+	child.lua([[vim.api.nvim_win_set_cursor(0, { 4, 0 })]])
+	stub_select("nothing")
+	child.type_keys("/")
+	eq(tree_cursor(), 4)
+	eq(right_name(), root .. "/a.lua")
+	eq(current_win(), "tree")
+end
+
+T["find"]["from the diff, opens the tree and moves to the picked file there"] = function()
+	local root = setup_repo()
+	open()
+	focus_tree()
+	child.cmd("close")
+	child.lua("vim.wait(50)")
+	child.lua([[vim.api.nvim_set_current_win(require("agent-review")._session.right_win)]])
+	stub_select("del.lua")
+	child.lua([[require("agent-review").tree_find()]])
+	eq(current_win(), "tree")
+	eq(tree_cursor(), 5)
+	eq(right_name(), "agent-review://deleted/del.lua")
+	eq(root ~= nil, true)
+end
+
+T["find"]["works with the telescope picker"] = function()
+	if vim.fn.isdirectory("deps/telescope.nvim") == 0 then
+		MiniTest.skip("telescope.nvim not available")
+	end
+	local root = setup_repo()
+	child.lua(
+		[[
+		local deps = ...
+		vim.opt.rtp:prepend(deps .. "/plenary.nvim")
+		vim.opt.rtp:prepend(deps .. "/telescope.nvim")
+		vim.cmd("runtime plugin/telescope.lua")
+		require("telescope").setup({})
+	]],
+		{ vim.fn.getcwd() .. "/deps" }
+	)
+	open()
+	focus_tree()
+	child.type_keys("/")
+	child.lua("vim.wait(500, function() return vim.bo.filetype == 'TelescopePrompt' end)")
+	eq(child.bo.filetype, "TelescopePrompt")
+	child.type_keys("ylua")
+	child.lua("vim.wait(300)")
+	child.type_keys("<CR>")
+	child.lua("vim.wait(300)")
+	eq(right_name(), root .. "/lua/y.lua")
+	eq(tree_cursor(), 3)
+	eq(current_win(), "tree")
+end
+
 T["auto refresh"] = MiniTest.new_set()
 
 local function commit(root, paths)

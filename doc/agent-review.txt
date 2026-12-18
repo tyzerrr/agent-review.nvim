@@ -112,7 +112,7 @@ Defaults:
   base    q           close           <C-l> (x)   send_to_claude
   tree    <CR> o      tree_open       <Tab>       toggle_viewed
           m           toggle_mode     R           refresh
-          q           close
+          /           tree_find       q           close
 
 "review" keys are buffer-local on both review windows; "base" keys only on
 the base window; "tree" keys only on the file tree, which also gets the
@@ -145,6 +145,7 @@ Actions and their <Plug> mappings:
   toggle_mode      <Plug>(agent-review-toggle-mode)
   open_branch      <Plug>(agent-review-open-branch)
   tree_open        <Plug>(agent-review-tree-open)
+  tree_find        <Plug>(agent-review-tree-find)
   tree_focus       <Plug>(agent-review-tree-focus)
   refresh          <Plug>(agent-review-refresh)
   send_to_claude   <Plug>(agent-review-send-to-claude)    (visual)
@@ -174,8 +175,9 @@ Actions and their <Plug> mappings:
                  toggle_viewed = "<leader>dv",
                  toggle_mode = "<leader>dm", tree_focus = "<leader>de" },
       base = { close = "q", send_to_claude = "<C-l>" },
-      tree = { tree_open = { "<CR>", "o" }, toggle_viewed = "<Tab>",
-               toggle_mode = "m", refresh = "R", close = "q" },
+      tree = { tree_open = { "<CR>", "o" }, tree_find = "/",
+               toggle_viewed = "<Tab>", toggle_mode = "m", refresh = "R",
+               close = "q" },
     },
     claude = { focus_after_send = true, terminal_pattern = "claude",
                follow_terminal = true },
@@ -325,6 +327,7 @@ terminals) are reopened in the tab you return to when the review closes.
   ar.open_branch(branch)        -- the whole branch, see |agent-review-branch|
   ar.toggle_mode()              -- uncommitted <-> whole branch
   ar.tree_focus()               -- move to the file tree / back to the diff
+  ar.tree_find()                -- fuzzy-find a changed file in the tree
   ar.next_file()  ar.prev_file()
   ar.next_hunk()  ar.prev_hunk()
   ar.pr_next_comment()  ar.pr_prev_comment()
