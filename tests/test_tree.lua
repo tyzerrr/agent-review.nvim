@@ -316,6 +316,40 @@ T["find"]["from the diff, opens the tree and moves to the picked file there"] = 
 	eq(root ~= nil, true)
 end
 
+T["find"]["cancelling from the diff with the tree closed keeps the layout"] = function()
+	setup_repo()
+	open()
+	focus_tree()
+	child.cmd("close")
+	child.lua("vim.wait(50)")
+	child.lua([[vim.api.nvim_set_current_win(require("agent-review")._session.right_win)]])
+	stub_select("nothing")
+	child.lua([[require("agent-review").tree_find()]])
+	eq(child.lua_get([[require("agent-review.tree_view").is_open(require("agent-review")._session)]]), false)
+	eq(current_win(), "right")
+end
+
+T["find"]["from another tab, shows the tree in the review tab"] = function()
+	local root = setup_repo()
+	open()
+	focus_tree()
+	child.cmd("close")
+	child.lua("vim.wait(50)")
+	child.cmd("tabnew")
+	stub_select("new.lua")
+	child.lua([[require("agent-review").tree_find()]])
+	local tabs = child.lua([[
+		local s = require("agent-review")._session
+		return {
+			current = vim.api.nvim_get_current_tabpage() == s.tab,
+			tree = vim.api.nvim_win_get_tabpage(s.tree_win) == s.tab,
+		}
+	]])
+	eq(tabs, { current = true, tree = true })
+	eq(current_win(), "tree")
+	eq(right_name(), root .. "/new.lua")
+end
+
 T["find"]["works with the telescope picker"] = function()
 	if vim.fn.isdirectory("deps/telescope.nvim") == 0 then
 		MiniTest.skip("telescope.nvim not available")
@@ -337,9 +371,15 @@ T["find"]["works with the telescope picker"] = function()
 	child.lua("vim.wait(500, function() return vim.bo.filetype == 'TelescopePrompt' end)")
 	eq(child.bo.filetype, "TelescopePrompt")
 	child.type_keys("ylua")
-	child.lua("vim.wait(300)")
+	eq(
+		wait_for([[(function()
+			local entry = require("telescope.actions.state").get_selected_entry()
+			return entry ~= nil and entry.value.path == "lua/y.lua"
+		end)()]]),
+		true
+	)
 	child.type_keys("<CR>")
-	child.lua("vim.wait(300)")
+	eq(wait_for([[vim.bo.filetype == "agent-review-tree"]]), true)
 	eq(right_name(), root .. "/lua/y.lua")
 	eq(tree_cursor(), 3)
 	eq(current_win(), "tree")

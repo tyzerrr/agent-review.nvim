@@ -551,16 +551,20 @@ M.tree_open = with_session(function(s)
 end)
 
 ---変更ファイルを fuzzy に探し、ツリーのその行へ移る（diffも出す）。フォーカスはツリーに置く。
+-- キャンセルされたら何も変えないよう、タブ・ツリー・フォーカスは選んだ後に動かす。
 M.tree_find = with_session(function(s)
 	local tree_view = require("agent-review.tree_view")
-	if not tree_view.is_open(s) then
-		tree_view.open(s)
-		require("agent-review.resize").equalize(s)
-	end
-	api.nvim_set_current_win(s.tree_win)
 	require("agent-review.picker").pick(function(item)
-		if not (s:valid() and tree_view.is_open(s)) then
+		if not s:valid() then
 			return
+		end
+		-- 別タブで開くとツリーとdiffが別のタブに分かれてしまう。
+		if api.nvim_get_current_tabpage() ~= s.tab then
+			api.nvim_set_current_tabpage(s.tab)
+		end
+		if not tree_view.is_open(s) then
+			tree_view.open(s)
+			require("agent-review.resize").equalize(s)
 		end
 		api.nvim_set_current_win(s.tree_win)
 		tree_view.reveal(s, item.path)
