@@ -342,6 +342,29 @@ terminals) are reopened in the tab you return to when the review closes.
 |User| autocommands fire when a review opens or closes, with `data` set to
 `{ root, base, base_sha, mode, tab, left_win, right_win }`.
 
+                                                          *agent-review-agent*
+Coding agents running next to Neovim (e.g. in a |terminal| started by
+claudecode.nvim, where `$NVIM` is the server address) drive the review with
+`require("agent-review.agent").cli(args, cwd)`. It always returns a JSON
+string, so it can be called from a shell (`cwd` is the agent's directory;
+`getcwd()` would be Neovim's):
+>sh
+  nvim --server "$NVIM" --remote-expr \
+    "luaeval('require(\"agent-review.agent\").cli(_A[1], _A[2])', \
+    [['open', 'src/x.lua:42'], '$PWD'])"
+<
+Commands (paths are relative to `cwd`, which also picks the repository):
+  `status`                          what the user is looking at: `open`,
+                                  `root`, `mode`, `base`, `current`
+                                  `{ path, line, side }`, `files`
+                                  `{ path, status, viewed }`, `pr`
+  `open [<path>[:<line>]] [--base <rev>]`   open the review (or move within
+                                  it) and focus that line
+  `branch [<path>[:<line>]] [--base <branch>]`  the whole branch
+  `refresh`  `close`
+Every result has `ok`; failures carry `error` (e.g. "no changes against
+HEAD").
+
 ==============================================================================
 9. HIGHLIGHTS                                        *agent-review-highlights*
 

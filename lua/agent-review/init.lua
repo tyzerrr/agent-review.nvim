@@ -180,13 +180,16 @@ end
 local detect_pr_base
 
 ---@param base? string 比較元のrev。省略時はconfig.base
----@param opts? { path?: string, mode?: "branch", branch?: string } path: 最初に表示するroot相対パス
+---@param opts? { path?: string, mode?: "branch", branch?: string, root?: string } path: 最初に表示するroot相対パス。root: 省略時は今のバッファかcwdのリポジトリ
 function M.open(base, opts)
 	opts = opts or {}
 	local s = active()
 	if s then
 		local same = opts.mode == "branch" and (s.mode == "branch" and (opts.branch == nil or opts.branch == s.base))
 			or (opts.mode == nil and (base == nil or base == s.base))
+		if same and opts.root and opts.root ~= s.root then
+			same = false
+		end
 		if same then
 			api.nvim_set_current_tabpage(s.tab)
 			if opts.path then
@@ -199,9 +202,9 @@ function M.open(base, opts)
 
 	local ctx, err
 	if opts.mode == "branch" then
-		ctx, err = M.resolve_branch(opts.branch)
+		ctx, err = M.resolve_branch(opts.branch, opts.root)
 	else
-		ctx, err = M.resolve(base)
+		ctx, err = M.resolve(base, opts.root)
 	end
 	if not ctx then
 		return notify(err, vim.log.levels.ERROR)
