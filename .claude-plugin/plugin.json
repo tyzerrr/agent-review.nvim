@@ -1,0 +1,10 @@
+{
+  "name": "agent-review",
+  "description": "Lets coding agents use agent-review.nvim: open the side-by-side review at a change, see what the user is looking at, and handle the code and PR comments the review sends.",
+  "version": "0.1.0",
+  "author": { "name": "tyzerrr" },
+  "homepage": "https://github.com/tyzerrr/agent-review.nvim",
+  "repository": "https://github.com/tyzerrr/agent-review.nvim",
+  "license": "MIT",
+  "keywords": ["neovim", "code-review", "diff", "pull-request"]
+}

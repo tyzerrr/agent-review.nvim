@@ -1,0 +1,16 @@
+{
+  "name": "agent-review",
+  "owner": {
+    "name": "tyzerrr"
+  },
+  "metadata": {
+    "description": "The agent-review skill for agent-review.nvim, the Neovim plugin for reviewing coding agents' changes and GitHub pull requests."
+  },
+  "plugins": [
+    {
+      "name": "agent-review",
+      "source": "./",
+      "description": "Lets coding agents use agent-review.nvim: open the review at a change, see what the user is looking at, and handle what the review sends."
+    }
+  ]
+}

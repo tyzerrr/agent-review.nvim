@@ -306,6 +306,29 @@ With [claudecode.nvim](https://github.com/coder/claudecode.nvim) installed:
 - **Other windows are kept**: any window you opened in the review tab that isn't part of the review (help, another file, another agent's terminal) is reopened in the tab you return to, so closing the review only closes the diff.
 - **Balanced layout**: opening, closing or resizing the Claude terminal re-balances the two diff windows. Resizing the diff windows yourself is left alone.
 
+## Skill for coding agents
+
+`skills/agent-review` is a skill that teaches a coding agent (Claude Code, Codex, …) to use the review. With it, the agent can:
+
+- open the review at the change it wants you to look at (`open src/app.go:42`);
+- read which file and line you are on, so "this line" means what you see (`status`);
+- handle what the review sends it: base snapshots from `<C-l>` are read-only, and PR threads say where the branch is checked out. The agent is told not to edit agent-review's read-only copy of a PR.
+
+It drives your running Neovim through `skills/agent-review/scripts/agent-review-nvim`. The script finds Neovim through `$AGENT_REVIEW_NVIM`, `$NVIM` (set in Neovim's terminal, e.g. claudecode.nvim), or a running Neovim whose directory is the repository. Under the hood it calls `require("agent-review.agent").cli()` (`:h agent-review-agent`).
+
+Install it in Claude Code as a plugin:
+
+```
+/plugin marketplace add tyzerrr/agent-review.nvim
+/plugin install agent-review@agent-review
+```
+
+For other agents, link the folder into their skills directory, for example with lazy.nvim:
+
+```sh
+ln -s ~/.local/share/nvim/lazy/agent-review.nvim/skills/agent-review ~/.codex/skills/agent-review
+```
+
 ## Pull requests
 
 [![PR review demo](assets/demo-pr.jpg)](assets/demo-pr.mp4)
