@@ -82,7 +82,8 @@ end
 local counter = 0
 function M.new_id()
 	counter = counter + 1
-	return ("draft-%d-%d"):format(os.time(), counter)
+	-- 同じPRを別のNeovimで開いていても重ならないよう、プロセスと時刻（ns）も入れる。
+	return ("draft-%d-%d-%d-%d"):format(os.time(), vim.fn.getpid(), vim.uv.hrtime(), counter)
 end
 
 return M

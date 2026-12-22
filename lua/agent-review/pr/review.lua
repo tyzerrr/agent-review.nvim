@@ -173,61 +173,55 @@ end
 
 local EVENTS = { approve = "APPROVE", request_changes = "REQUEST_CHANGES", comment = "COMMENT" }
 
+---行へのコメントの下書きを DraftPullRequestReviewThread の形にする。
+local function line_threads(d)
+	return vim.tbl_map(function(c)
+		local t = { path = c.path, line = c.line, side = c.side, body = c.body }
+		if c.start_line then
+			t.startLine = c.start_line
+			t.startSide = c.side
+		end
+		return t
+	end, vim.tbl_filter(function(c)
+		return not is_file(c)
+	end, d.comments))
+end
+
 ---下書きを1回のGraphQLにまとめる。返り値の parts は alias と下書きの対応。
 ---@param d AgentReviewDraft
-local function build(s, d, event, body)
+---@param review_id? string ファイルへのコメントを足した保留中のレビュー。あればそれを出す
+local function build(s, d, event, body, review_id)
 	local decls, fields, vars, parts = {}, {}, {}, {}
-	if event or next(d.viewed or {}) then
+	if (event and not review_id) or next(d.viewed or {}) then
 		table.insert(decls, "$prId: ID!")
 		vars.prId = s.pr.pr_id
 	end
 	if event then
-		vim.list_extend(decls, {
-			"$commit: GitObjectID!",
-			"$event: PullRequestReviewEvent!",
-			"$body: String",
-			"$threads: [DraftPullRequestReviewThread]",
-		})
-		local files = vim.tbl_filter(is_file, d.comments)
-		vars.commit = s.pr.head
+		vim.list_extend(decls, { "$event: PullRequestReviewEvent!", "$body: String" })
 		vars.event = event
 		vars.body = body
-		vars.threads = vim.tbl_map(function(c)
-			local t = { path = c.path, line = c.line, side = c.side, body = c.body }
-			if c.start_line then
-				t.startLine = c.start_line
-				t.startSide = c.side
-			end
-			return t
-		end, vim.tbl_filter(function(c)
-			return not is_file(c)
-		end, d.comments))
-		if #files == 0 then
+		-- 送った下書きだけを後で消す（送っている間に書いた下書きは残す）。
+		local ids = {}
+		for _, c in ipairs(d.comments) do
+			ids[c.id] = true
+		end
+		parts.review = { kind = "review", ids = ids }
+		if review_id then
+			table.insert(decls, "$reviewId: ID!")
+			vars.reviewId = review_id
+			-- pullRequestId で指定すると、GitHub上にある別の保留中のレビューを出してしまう。
+			table.insert(
+				fields,
+				"review: submitPullRequestReview(input: {pullRequestReviewId: $reviewId, event: $event, body: $body}) { pullRequestReview { id url } }"
+			)
+		else
+			vim.list_extend(decls, { "$commit: GitObjectID!", "$threads: [DraftPullRequestReviewThread]" })
+			vars.commit = s.pr.head
+			vars.threads = line_threads(d)
 			table.insert(
 				fields,
 				"review: addPullRequestReview(input: {pullRequestId: $prId, commitOID: $commit, event: $event, body: $body, threads: $threads}) { pullRequestReview { id url } }"
 			)
-			parts.review = { kind = "review" }
-		else
-			-- addPullRequestReview の threads はファイル全体へのコメントを受け付けない。
-			-- 保留中のレビューを作り、そこにファイルへのスレッドを足してから出す（mutation は上から順に実行される）。
-			table.insert(
-				fields,
-				"review: addPullRequestReview(input: {pullRequestId: $prId, commitOID: $commit, threads: $threads}) { pullRequestReview { id url } }"
-			)
-			parts.review = { kind = "review", pending = true }
-			for i, c in ipairs(files) do
-				local alias = "file" .. i
-				table.insert(decls, ("$%s: AddPullRequestReviewThreadInput!"):format(alias))
-				table.insert(fields, ("%s: addPullRequestReviewThread(input: $%s) { thread { id } }"):format(alias, alias))
-				vars[alias] = { pullRequestId = s.pr.pr_id, path = c.path, body = c.body, subjectType = "FILE" }
-				parts[alias] = { kind = "file", id = c.id }
-			end
-			table.insert(
-				fields,
-				"submit: submitPullRequestReview(input: {pullRequestId: $prId, event: $event, body: $body}) { pullRequestReview { id url } }"
-			)
-			parts.submit = { kind = "submit" }
 		end
 	end
 	for i, r in ipairs(d.replies) do
@@ -264,23 +258,107 @@ local function build(s, d, event, body)
 	return ("mutation(%s) { %s }"):format(table.concat(decls, ", "), table.concat(fields, " ")), vars, parts
 end
 
+local function messages(errors)
+	return table.concat(
+		vim.tbl_map(function(e)
+			return e.message
+		end, errors or {}),
+		"; "
+	)
+end
+
+---保留中のレビューを消す（ファイルへのコメントを足している途中で失敗した時の後始末）。
+local function discard_pending(s, review_id, reason)
+	gh.graphql_raw(
+		"mutation($id: ID!) { deletePullRequestReview(input: {pullRequestReviewId: $id}) { clientMutationId } }",
+		{ id = review_id },
+		function(err, data)
+			if err or not (data and data.deletePullRequestReview) then
+				return notify(
+					("submit failed: %s (a pending review is left on GitHub; discard it there before submitting again — your drafts are kept)"):format(reason),
+					vim.log.levels.ERROR
+				)
+			end
+			notify(("submit failed: %s (nothing was sent; your drafts are kept)"):format(reason), vim.log.levels.ERROR)
+		end,
+		{ hostname = s.pr.repo.host }
+	)
+end
+
+---addPullRequestReview の threads はファイル全体へのコメントを受け付けないので、
+---保留中のレビューを作ってファイルへのスレッドを足す。全部入った時だけ cb(review_id) を呼ぶ。
+---1つでも失敗したら保留中のレビューを消し、下書きはそのまま残す。
+local function prepare_pending(s, d, cb)
+	local host = { hostname = s.pr.repo.host }
+	gh.graphql_raw(
+		"mutation($prId: ID!, $commit: GitObjectID!, $threads: [DraftPullRequestReviewThread]) { review: addPullRequestReview(input: {pullRequestId: $prId, commitOID: $commit, threads: $threads}) { pullRequestReview { id } } }",
+		{ prId = s.pr.pr_id, commit = s.pr.head, threads = line_threads(d) },
+		function(err, data, errors)
+			local review = data and data.review and data.review.pullRequestReview
+			if err or not review then
+				return notify("submit failed: " .. (err and err.message or messages(errors)), vim.log.levels.ERROR)
+			end
+			local decls, fields, vars = {}, {}, {}
+			for i, c in ipairs(vim.tbl_filter(is_file, d.comments)) do
+				local alias = "file" .. i
+				table.insert(decls, ("$%s: AddPullRequestReviewThreadInput!"):format(alias))
+				table.insert(fields, ("%s: addPullRequestReviewThread(input: $%s) { thread { id } }"):format(alias, alias))
+				vars[alias] = { pullRequestReviewId = review.id, path = c.path, body = c.body, subjectType = "FILE" }
+			end
+			gh.graphql_raw(("mutation(%s) { %s }"):format(table.concat(decls, ", "), table.concat(fields, " ")), vars, function(err2, data2, errors2)
+				for alias, input in pairs(vars) do
+					-- PRに無いパスだと、エラーにならず thread が null で返ってくる。
+					if err2 or not (data2 and data2[alias] and data2[alias].thread) then
+						local reason = err2 and err2.message or messages(errors2)
+						return discard_pending(s, review.id, reason ~= "" and reason or ("GitHub did not accept the comment on %s"):format(input.path))
+					end
+				end
+				cb(review.id)
+			end, host)
+		end,
+		host
+	)
+end
+
 ---@param only_viewed? boolean 閉じる時など、Viewed の付け外しだけを送る
-local function send(s, event, body, only_viewed)
+---@param review_id? string prepare_pending で作った保留中のレビュー
+---@param pending_draft? AgentReviewDraft 保留中のレビューに入れた下書き（その後に書いた下書きを送ったことにしない）
+local function send(s, event, body, only_viewed, review_id, pending_draft)
 	local repo, n = s.pr.repo, s.pr.meta.number
-	local d = draft.load(repo, n)
+	local d = pending_draft or draft.load(repo, n)
 	if only_viewed then
 		d = { comments = {}, replies = {}, resolve = {}, summary = "", viewed = d.viewed }
 	end
 	if (event or next(d.viewed)) and not s.pr.pr_id then
 		return notify("PR details are still loading; try again in a moment", vim.log.levels.WARN)
 	end
-	local query, vars, parts = build(s, d, event, body)
-	notify(("submitting %s…"):format(draft.describe(d)))
+	if event and not review_id then
+		-- 途中で失敗しても書いた本文が消えないよう、先に下書きに入れておく（送れたら消す）。
+		local current = draft.load(repo, n)
+		current.summary = body or ""
+		draft.save(repo, n, current)
+	end
+	if event and not review_id and #vim.tbl_filter(is_file, d.comments) > 0 then
+		notify(("submitting %s…"):format(draft.describe(d)))
+		return prepare_pending(s, d, function(id)
+			send(s, event, body, false, id, d)
+		end)
+	end
+	local query, vars, parts = build(s, d, event, body, review_id)
+	if not review_id then
+		notify(("submitting %s…"):format(draft.describe(d)))
+	end
 	gh.graphql_raw(query, vars, function(err, data, errors)
 		if err then
+			if review_id then
+				return discard_pending(s, review_id, err.message)
+			end
 			return notify("submit failed: " .. err.message, vim.log.levels.ERROR)
 		end
 		data = data or {}
+		if data.review and not data.review.pullRequestReview then
+			data.review = nil
+		end
 		-- 成功したものだけを下書きから外す。失敗したものは残して送り直せるようにする。
 		local current = draft.load(repo, n)
 		local sent = 0
@@ -288,15 +366,9 @@ local function send(s, event, body, only_viewed)
 			if data[alias] ~= nil then
 				sent = sent + 1
 				if part.kind == "review" then
-					current.comments = vim.tbl_filter(is_file, current.comments)
-					if not part.pending then
-						current.summary = ""
-					end
-				elseif part.kind == "file" then
 					current.comments = vim.tbl_filter(function(c)
-						return c.id ~= part.id
+						return not part.ids[c.id]
 					end, current.comments)
-				elseif part.kind == "submit" then
 					current.summary = ""
 				elseif part.kind == "viewed" then
 					current.viewed[part.path] = nil
@@ -309,25 +381,17 @@ local function send(s, event, body, only_viewed)
 				end
 			end
 		end
-		local final = parts.submit and "submit" or "review"
-		if event and data[final] == nil then
-			current.summary = body
-		end
 		draft.save(repo, n, current)
 		if sent > 0 then
 			require("agent-review.pr.open").load_comments(s)
 		end
 		if errors and errors[1] then
-			local messages = vim.tbl_map(function(e)
-				return e.message
-			end, errors)
-			local msg = "submit failed: " .. table.concat(messages, "; ")
-			if parts.submit and data.review ~= nil and data.submit == nil then
-				msg = msg .. " (the review is left pending on GitHub; submit or discard it there)"
+			if review_id and data.review == nil then
+				return discard_pending(s, review_id, messages(errors))
 			end
-			return notify(msg, vim.log.levels.ERROR)
+			return notify("submit failed: " .. messages(errors), vim.log.levels.ERROR)
 		end
-		local review = (data.submit or data.review or {}).pullRequestReview
+		local review = data.review and data.review.pullRequestReview
 		if review then
 			notify(("review submitted%s"):format(review.url and (": " .. review.url) or ""))
 		else

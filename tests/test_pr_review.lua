@@ -540,14 +540,30 @@ T["submit"]["without a verdict only replies and resolves are sent"] = function()
 	eq(sent.variables.resolve1, "T1")
 end
 
-T["submit"]["file comments are added to a pending review that is then submitted"] = function()
-	set_gh(rules({
-		data = {
-			review = { pullRequestReview = { id = "R1", url = "u" } },
-			file1 = { thread = { id = "T9" } },
-			submit = { pullRequestReview = { id = "R1", url = "https://github.com/o/r/pull/7#pullrequestreview-1" } },
-		},
-	}))
+---ファイルへのコメントを含む送信の各段階への応答。nil の段階は失敗（errors）にする。
+local function file_rules(o)
+	local function stage(data, alias)
+		return data and { data = data } or { data = { [alias] = vim.NIL }, errors = { { message = alias .. " failed", path = { alias } } } }
+	end
+	local list = {
+		{ match = { "graphql", "deletePullRequestReview" }, body = o.delete == false and { data = vim.NIL, errors = { { message = "nope" } } } or {
+			data = { deletePullRequestReview = { clientMutationId = vim.NIL } },
+		} },
+		{ match = { "graphql", "addPullRequestReviewThread(" }, body = stage(o.file, "file1") },
+		{ match = { "graphql", "submitPullRequestReview(" }, body = stage(o.submit, "review") },
+		{ match = { "graphql", "addPullRequestReview(" }, body = stage(o.pending, "review") },
+	}
+	vim.list_extend(list, rules())
+	return list
+end
+
+local OK = {
+	pending = { review = { pullRequestReview = { id = "R1" } } },
+	file = { file1 = { thread = { id = "T9" } } },
+	submit = { review = { pullRequestReview = { id = "R1", url = "https://github.com/o/r/pull/7#pullrequestreview-1" } } },
+}
+
+local function draft_line_and_file()
 	open_pr()
 	show("new.go")
 	focus("right", 2)
@@ -555,64 +571,137 @@ T["submit"]["file comments are added to a pending review that is then submitted"
 	write_compose({ "line comment" })
 	child.type_keys(" dA")
 	write_compose({ "file comment" })
+end
+
+local function sent_mutations()
+	return vim.tbl_map(function(c)
+		return vim.json.decode(c.stdin)
+	end, mutation_calls())
+end
+
+T["submit"]["file comments go into a pending review that is submitted only after they are all in"] = function()
+	set_gh(file_rules(OK))
+	draft_line_and_file()
 	child.cmd("AgentReviewPRSubmit request_changes")
 	write_compose({ "please fix" })
-	child.lua("vim.wait(1000, function() return #require('agent-review.pr.draft').load(require('agent-review')._session.pr.repo, 7).comments == 0 end)")
-	local calls = mutation_calls()
-	eq(#calls, 1)
-	local sent = vim.json.decode(calls[1].stdin)
-	-- 行へのコメントは commit を指定した保留中のレビューに入れ、ファイルへのコメントをそこに足してから出す
-	local review_at = sent.query:find("addPullRequestReview(", 1, true)
-	local file_at = sent.query:find("addPullRequestReviewThread(", 1, true)
-	local submit_at = sent.query:find("submitPullRequestReview(", 1, true)
-	eq(review_at ~= nil and file_at ~= nil and submit_at ~= nil, true)
-	eq(review_at < file_at and file_at < submit_at, true)
-	eq(sent.query:match("addPullRequestReview%(input: {([^}]*)}"):find("event", 1, true), nil)
-	eq(sent.variables.threads, { { path = "new.go", line = 2, side = "RIGHT", body = "line comment" } })
-	eq(sent.variables.file1, { pullRequestId = "PR_node_7", path = "new.go", body = "file comment", subjectType = "FILE" })
-	eq(sent.variables.event, "REQUEST_CHANGES")
-	eq(sent.variables.body, "please fix")
+	child.lua("vim.wait(2000, function() return #require('agent-review.pr.draft').load(require('agent-review')._session.pr.repo, 7).comments == 0 end)")
+	local m = sent_mutations()
+	eq(#m, 3)
+	-- 1: 行へのコメントと commit を指定した保留中のレビュー（event なし）
+	eq(m[1].query:find("addPullRequestReview(", 1, true) ~= nil, true)
+	eq(m[1].query:find("event", 1, true), nil)
+	eq(m[1].variables.commit, fx.head)
+	eq(m[1].variables.threads, { { path = "new.go", line = 2, side = "RIGHT", body = "line comment" } })
+	-- 2: そのレビューへのファイルのスレッド
+	eq(m[2].variables.file1, { pullRequestReviewId = "R1", path = "new.go", body = "file comment", subjectType = "FILE" })
+	-- 3: そのレビューを（pullRequestId ではなくIDで）出す
+	eq(m[3].query:find("submitPullRequestReview(input: {pullRequestReviewId: $reviewId", 1, true) ~= nil, true)
+	eq({ m[3].variables.reviewId, m[3].variables.event, m[3].variables.body }, { "R1", "REQUEST_CHANGES", "please fix" })
 	local d = draft()
 	eq({ #d.comments, d.summary }, { 0, "" })
 	eq(last_msg()[1]:find("pullrequestreview-1", 1, true) ~= nil, true)
 end
 
-T["submit"]["a file comment GitHub rejects stays in the drafts"] = function()
-	set_gh(rules({
-		data = { review = { pullRequestReview = { id = "R1", url = "u" } }, file1 = vim.NIL, submit = { pullRequestReview = { id = "R1", url = "u" } } },
-		errors = { { message = "path not in diff", path = { "file1" } } },
-	}))
+T["submit"]["a rejected file comment discards the pending review and keeps every draft"] = function()
+	set_gh(file_rules({ pending = OK.pending, submit = OK.submit }))
+	draft_line_and_file()
+	child.cmd("AgentReviewPRSubmit comment")
+	write_compose({ "summary" })
+	child.lua("vim.wait(2000, function() return (_G.msgs[#_G.msgs] or {})[2] == vim.log.levels.ERROR end)")
+	local m = sent_mutations()
+	eq(#m, 3)
+	eq(m[3].query:find("deletePullRequestReview", 1, true) ~= nil, true)
+	eq(m[3].variables.id, "R1")
+	for _, q in ipairs(m) do
+		eq(q.query:find("submitPullRequestReview", 1, true), nil)
+	end
+	local d = draft()
+	eq({ #d.comments, d.summary }, { 2, "summary" })
+	eq(last_msg()[1]:find("nothing was sent", 1, true) ~= nil, true)
+end
+
+T["submit"]["a file comment GitHub returns no thread for counts as rejected"] = function()
+	-- PRに無いパスへのファイルコメントは、エラーではなく thread = null で返ってくる
+	set_gh(file_rules({ pending = OK.pending, file = { file1 = { thread = vim.NIL } }, submit = OK.submit }))
+	draft_line_and_file()
+	child.cmd("AgentReviewPRSubmit comment")
+	write_compose({ "" })
+	child.lua("vim.wait(2000, function() return (_G.msgs[#_G.msgs] or {})[2] == vim.log.levels.ERROR end)")
+	local m = sent_mutations()
+	eq(m[#m].query:find("deletePullRequestReview", 1, true) ~= nil, true)
+	eq(#draft().comments, 2)
+	eq(last_msg()[1]:find("new.go", 1, true) ~= nil, true)
+end
+
+T["submit"]["a failed submit discards the pending review and keeps every draft"] = function()
+	set_gh(file_rules({ pending = OK.pending, file = OK.file }))
+	draft_line_and_file()
+	child.cmd("AgentReviewPRSubmit comment")
+	write_compose({ "summary" })
+	child.lua("vim.wait(2000, function() return (_G.msgs[#_G.msgs] or {})[2] == vim.log.levels.ERROR end)")
+	local m = sent_mutations()
+	eq(#m, 4)
+	eq(m[4].variables.id, "R1")
+	local d = draft()
+	eq({ #d.comments, d.summary }, { 2, "summary" })
+	eq(last_msg()[1]:find("nothing was sent", 1, true) ~= nil, true)
+end
+
+T["submit"]["stops when the pending review cannot be created"] = function()
+	-- 例: GitHub上に自分の保留中のレビューが既にある
+	set_gh(file_rules({ file = OK.file, submit = OK.submit }))
+	draft_line_and_file()
+	child.cmd("AgentReviewPRSubmit comment")
+	write_compose({ "summary" })
+	child.lua("vim.wait(2000, function() return (_G.msgs[#_G.msgs] or {})[2] == vim.log.levels.ERROR end)")
+	eq(#sent_mutations(), 1)
+	eq(#draft().comments, 2)
+end
+
+T["submit"]["says so when the pending review could not be discarded"] = function()
+	set_gh(file_rules({ pending = OK.pending, file = OK.file, delete = false }))
+	draft_line_and_file()
+	child.cmd("AgentReviewPRSubmit comment")
+	write_compose({ "" })
+	child.lua("vim.wait(2000, function() return (_G.msgs[#_G.msgs] or {})[2] == vim.log.levels.ERROR end)")
+	eq(last_msg()[1]:find("pending review is left on GitHub", 1, true) ~= nil, true)
+	eq(#draft().comments, 2)
+end
+
+T["submit"]["drafts written while a submit is in flight are kept"] = function()
 	open_pr()
 	show("new.go")
 	focus("right", 2)
 	child.type_keys(" da")
-	write_compose({ "line comment" })
-	child.type_keys(" dA")
-	write_compose({ "file comment" })
+	write_compose({ "sent" })
+	-- 送信の応答が来る前に別の行の下書きを足す
+	child.lua([[
+		local gh = require("agent-review.pr.gh")
+		local orig = gh.graphql_raw
+		gh.graphql_raw = function(q, v, cb, o)
+			local d = require("agent-review.pr.draft")
+			local s = require("agent-review")._session
+			local cur = d.load(s.pr.repo, 7)
+			table.insert(cur.comments, { id = "late", path = "new.go", line = 1, side = "RIGHT", body = "late" })
+			d.save(s.pr.repo, 7, cur)
+			return orig(q, v, cb, o)
+		end
+	]])
 	child.cmd("AgentReviewPRSubmit comment")
 	write_compose({ "" })
-	child.lua("vim.wait(1000)")
+	child.lua("vim.wait(2000, function() return (_G.msgs[#_G.msgs] or {})[1]:find('submitted', 1, true) ~= nil end)")
 	local d = draft()
 	eq(#d.comments, 1)
-	eq({ d.comments[1].subject, d.comments[1].body }, { "FILE", "file comment" })
+	eq(d.comments[1].id, "late")
 end
 
-T["submit"]["a review left pending on GitHub is reported"] = function()
-	set_gh(rules({
-		data = { review = { pullRequestReview = { id = "R1", url = "u" } }, file1 = { thread = { id = "T9" } }, submit = vim.NIL },
-		errors = { { message = "boom", path = { "submit" } } },
-	}))
-	open_pr()
-	show("new.go")
-	child.type_keys(" dA")
-	write_compose({ "file comment" })
-	child.cmd("AgentReviewPRSubmit comment")
-	write_compose({ "summary" })
-	child.lua("vim.wait(1000)")
-	local d = draft()
-	eq({ #d.comments, d.summary }, { 0, "summary" })
-	eq(last_msg()[1]:find("pending", 1, true) ~= nil, true)
-	eq(last_msg()[2], vim.log.levels.ERROR)
+T["submit"]["draft ids differ between Neovim processes"] = function()
+	local a = child.lua_get([[require("agent-review.pr.draft").new_id()]])
+	local other = H.new_child()
+	other.setup()
+	local b = other.lua_get([[require("agent-review.pr.draft").new_id()]])
+	other.stop()
+	eq(a ~= b, true)
 end
 
 T["submit"]["nothing to submit says so"] = function()
