@@ -1,0 +1,96 @@
+#!/bin/sh
+# Drive agent-review.nvim in the user's running Neovim from a coding agent.
+#
+#   agent-review-nvim status                       what the user is looking at (JSON)
+#   agent-review-nvim open [<path>[:<line>]] [--base <rev>]
+#   agent-review-nvim branch [<path>[:<line>]] [--base <branch>]
+#   agent-review-nvim refresh | close
+#   agent-review-nvim servers                      list the Neovim servers found
+#
+# The server is $AGENT_REVIEW_NVIM, else $NVIM (set inside Neovim's :terminal,
+# e.g. claudecode.nvim), else a running Neovim whose directory is this
+# repository. Prints one line of JSON; exits 1 when "ok" is false.
+set -eu
+
+die() {
+	printf '%s\n' "agent-review-nvim: $*" >&2
+	exit 1
+}
+
+command -v nvim >/dev/null 2>&1 || die "nvim is not on PATH"
+
+# Neovim's default server sockets: stdpath("run")/nvim.<pid>.0
+servers() {
+	user=${USER:-$(id -un)}
+	tmp=${TMPDIR:-/tmp}
+	tmp=${tmp%/}
+	for s in "${XDG_RUNTIME_DIR:-/nonexistent}"/nvim.*.0 "$tmp/nvim.$user"/*/nvim.*.0 "/tmp/nvim.$user"/*/nvim.*.0; do
+		[ -S "$s" ] || continue
+		# Sockets of Neovims that crashed stay behind (often by the thousand), and connecting to
+		# each costs a round trip; the name carries the pid, so skip the ones whose process is gone.
+		pid=${s##*/nvim.}
+		pid=${pid%.0}
+		kill -0 "$pid" 2>/dev/null || continue
+		printf '%s\n' "$s"
+	done | sort -u
+}
+
+find_server() {
+	root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+	exact= inside= only= count=0
+	for s in $(servers); do
+		cwd=$(nvim --server "$s" --remote-expr 'getcwd()' 2>/dev/null) || continue
+		count=$((count + 1))
+		only=$s
+		cwd=$(cd "$cwd" 2>/dev/null && pwd -P || printf '%s' "$cwd")
+		if [ "$cwd" = "$root" ]; then
+			exact=$s
+		else
+			case "$root/" in "$cwd"/*) [ -n "$inside" ] || inside=$s ;; esac
+			case "$cwd/" in "$root"/*) [ -n "$inside" ] || inside=$s ;; esac
+		fi
+	done
+	if [ -n "$exact" ]; then
+		printf '%s' "$exact"
+	elif [ -n "$inside" ]; then
+		printf '%s' "$inside"
+	elif [ "$count" -eq 1 ]; then
+		printf '%s' "$only"
+	fi
+}
+
+if [ "${1:-}" = "servers" ]; then
+	servers
+	exit 0
+fi
+
+server=${AGENT_REVIEW_NVIM:-${NVIM:-}}
+[ -n "$server" ] || server=$(find_server)
+[ -n "$server" ] || die "no running Neovim found for $(pwd -P); start one there, or set AGENT_REVIEW_NVIM to its server address (:echo v:servername)"
+
+# Vim string literal: single quotes, with ' doubled.
+quote() {
+	printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"
+}
+
+list="["
+for a in "$@"; do
+	list="$list$(quote "$a"),"
+done
+list="$list]"
+
+expr="luaeval('require(\"agent-review.agent\").cli(_A[1], _A[2])', [$list, $(quote "$(pwd -P)")])"
+out=$(nvim --server "$server" --remote-expr "$expr" 2>&1) || true
+
+case "$out" in
+'{'*) ;;
+*module*agent-review.agent*not\ found* | *"module 'agent-review.agent' not found"*)
+	die "agent-review.nvim is not installed in the Neovim at $server" ;;
+*) die "unexpected reply from the Neovim at $server: $out" ;;
+esac
+
+printf '%s\n' "$out"
+case "$out" in
+*'"ok":true'*) exit 0 ;;
+*) exit 1 ;;
+esac
