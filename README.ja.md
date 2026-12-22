@@ -301,6 +301,29 @@ require("telescope").load_extension("agent_review")
 - **他のウィンドウは維持される**: レビュータブ内で開いた、レビューの一部ではないウィンドウ（ヘルプ、別のファイル、他のエージェントのターミナルなど）は、戻るタブで再び開かれます。そのため、レビューを閉じても差分だけが閉じます。
 - **バランスの取れたレイアウト**: Claudeターミナルの開閉やリサイズが行われると、2つの差分ウィンドウが再バランスされます。差分ウィンドウ自体を手動でリサイズした場合はそのままにされます。
 
+## コーディングエージェント向けのスキル
+
+`skills/agent-review` は、コーディングエージェント（Claude Code、Codexなど）にこのレビューの使い方を教えるスキルです。入れておくと、エージェントは次のことができます。
+
+- 見てほしい変更の位置でレビューを開く（`open src/app.go:42`）
+- あなたが今どのファイルの何行目を見ているかを読む（`status`）。「この行」があなたの見ている行を指すようになります。
+- レビューから送られてきたものを正しく扱う。`<C-l>` で送ったベース側のコピーは読み取り専用で、PRのスレッドにはブランチがどこにcheckoutされているかが書いてあります。agent-reviewが持つPRの読み取り用コピーは編集しないよう指示しています。
+
+起動中のNeovimの操作は `skills/agent-review/scripts/agent-review-nvim` で行います。スクリプトは `$AGENT_REVIEW_NVIM`、`$NVIM`（Neovimのターミナル内、たとえばclaudecode.nvimで設定されます）、そのリポジトリで起動しているNeovimの順に探します。中では `require("agent-review.agent").cli()` を呼んでいます（`:h agent-review-agent`）。
+
+Claude Code にはプラグインとして入れます。
+
+```
+/plugin marketplace add tyzerrr/agent-review.nvim
+/plugin install agent-review@agent-review
+```
+
+他のエージェントでは、このフォルダをそのエージェントのスキル用フォルダにリンクします。lazy.nvim の場合の例:
+
+```sh
+ln -s ~/.local/share/nvim/lazy/agent-review.nvim/skills/agent-review ~/.codex/skills/agent-review
+```
+
 ## プルリクエスト
 
 [![PRレビューのデモ](assets/demo-pr.jpg)](assets/demo-pr.mp4)
