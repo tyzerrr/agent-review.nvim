@@ -52,20 +52,32 @@ local function link_dirs(await, user_root, dir, mirror_dir)
 	if not ok then
 		return
 	end
+	local real_dir = vim.uv.fs_realpath(dir)
 	local linked = {}
 	for _, entry in ipairs(vim.split(out, "\0", { trimempty = true })) do
 		local rel = entry:gsub("/$", "")
-		local parent = vim.fs.dirname(rel)
+		-- 親フォルダはPRのコードの一部。PRがコミットしたシンボリックリンクを辿って外に書かないよう実パスで確かめる。
+		local parent = real_dir and vim.uv.fs_realpath(dir .. "/" .. vim.fs.dirname(rel))
 		if
 			wanted[vim.fs.basename(rel)]
-			and (parent == "." or vim.fn.isdirectory(dir .. "/" .. parent) == 1)
+			and parent
+			and (parent == real_dir or vim.startswith(parent, real_dir .. "/"))
+			and vim.fn.isdirectory(parent) == 1
 		then
-			local target = dir .. "/" .. rel
-			if not vim.uv.fs_lstat(target) then
-				vim.uv.fs_symlink(user_root .. "/" .. rel, target)
+			local target = parent .. "/" .. vim.fs.basename(rel)
+			local source = user_root .. "/" .. rel
+			local stat = vim.uv.fs_lstat(target)
+			-- 以前のリンクが別のチェックアウトを指していたら付け替える（リンク以外の実体には触らない）。
+			if stat and stat.type == "link" and vim.uv.fs_readlink(target) ~= source then
+				vim.uv.fs_unlink(target)
+				stat = nil
+			end
+			if not stat then
+				vim.uv.fs_symlink(source, target)
 			end
 			if vim.uv.fs_lstat(target) then
-				table.insert(linked, "/" .. rel)
+				-- info/exclude はパターンなので、パスに含まれる glob 文字をエスケープする。
+				table.insert(linked, "/" .. rel:gsub("[%[%]%*%?\\]", "\\%0"))
 			end
 		end
 	end
@@ -88,8 +100,11 @@ local function link_dirs(await, user_root, dir, mirror_dir)
 		end
 	end
 	if added then
-		vim.fn.mkdir(mirror_dir .. "/info", "p")
-		vim.fn.writefile(have, exclude)
+		-- 書けなくてもPRは開ける（リンクが未追跡ファイルとして見えるだけ）ので、失敗は無視する。
+		pcall(function()
+			vim.fn.mkdir(mirror_dir .. "/info", "p")
+			vim.fn.writefile(have, exclude)
+		end)
 	end
 end
 
