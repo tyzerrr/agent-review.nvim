@@ -180,6 +180,7 @@ The two modes refresh differently when the agent commits:
 | review (both sides) | `<leader>dc` / `<leader>dC` | PR: comments on the cursor line / the PR conversation |
 | review (both sides) | `]r` / `[r` | PR: next / previous unresolved review comment or draft across files |
 | review (both sides) | `<leader>da` (normal, visual) / `<leader>dS` | PR: draft a comment / submit the review |
+| review (both sides) | `<leader>dA` | PR: draft a comment on the whole file |
 
 On the working side, your normal mappings stay in place. Buffer-local mappings that the review replaces (such as `]c` / `[c`) are restored when it closes.
 Outside the review tab, these keys do what they would do without agent-review: your global mapping if you have one, otherwise the built-in command.
@@ -248,6 +249,7 @@ vim.keymap.set("n", "<Tab>", function() require("agent-review").next_file() end)
 | `pr_next_comment` | `<Plug>(agent-review-pr-next-comment)` | PR: next unresolved comment or draft across files (wraps around) |
 | `pr_prev_comment` | `<Plug>(agent-review-pr-prev-comment)` | PR: previous unresolved comment or draft across files (wraps around) |
 | `pr_comment` | `<Plug>(agent-review-pr-comment)` (normal, visual) | PR: draft a comment on the line(s) |
+| `pr_file_comment` | `<Plug>(agent-review-pr-file-comment)` | PR: draft a comment on the whole file |
 | `pr_submit` | `<Plug>(agent-review-pr-submit)` | PR: submit the drafted review |
 | `toggle_viewed` | `<Plug>(agent-review-toggle-viewed)` | Mark the file as viewed / not viewed (tree: the line under the cursor) |
 | `toggle_mode` | `<Plug>(agent-review-toggle-mode)` | Switch between uncommitted changes and the whole branch |
@@ -338,6 +340,7 @@ Review anyone's pull request in the same layout: the PR's code on the right with
 Everything you write is a **draft** first, kept per PR under the state directory (it survives closing Neovim), and goes to GitHub in **one request** when you submit:
 
 - `<leader>da` comments on the cursor line, or on the selected lines in visual mode. On the right it comments on the PR's code, on the left on the removed side. A small markdown window opens: `:w` (or `<C-s>`) saves the draft, `q` cancels. On the same line again you edit the draft; saving it empty deletes it. GitHub only accepts comments on lines it shows in the diff (changes and 3 lines around them), so other lines are refused right away.
+- `<leader>dA` comments on the whole file shown in the review (from either side or the tree). File comments, yours and those from GitHub, show under the first line, before any comment on that line; `<leader>dc` on line 1 opens them, and `]r` / `[r` stop there.
 - In the thread window (`<leader>dc`): `r` drafts a reply, `R` toggles resolving the thread.
 - Drafts show inline (`📝 draft: …`, `📝 draft reply`, `(will resolve)`).
 - `:AgentReviewPRSubmit approve` / `request_changes` / `comment` (or `<leader>dS`) opens a window for the review's summary; `:w` sends the review with all drafted comments, the replies and the resolves together. Without a verdict, drafted comments go out as a "Comment" review, and replies/resolves alone are sent as they are.
@@ -474,7 +477,7 @@ require("agent-review").setup({
     review = {
       next_file = "]f", prev_file = "[f", next_hunk = "]c", prev_hunk = "[c", toggle_viewed = "<leader>dv",
       toggle_mode = "<leader>dm", tree_focus = "<leader>de",
-      pr_thread = "<leader>dc", pr_conversation = "<leader>dC", pr_comment = "<leader>da", pr_submit = "<leader>dS",
+      pr_thread = "<leader>dc", pr_conversation = "<leader>dC", pr_comment = "<leader>da", pr_file_comment = "<leader>dA", pr_submit = "<leader>dS",
       pr_next_comment = "]r", pr_prev_comment = "[r",
     },
     base = { close = "q", send_to_claude = "<C-l>" },

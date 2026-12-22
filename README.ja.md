@@ -176,6 +176,7 @@
 | review (both sides) | `<leader>dc` / `<leader>dC` | PR: comments on the cursor line / the PR conversation |
 | review (both sides) | `]r` / `[r` | PR: next / previous unresolved review comment or draft across files |
 | review (both sides) | `<leader>da` (normal, visual) / `<leader>dS` | PR: draft a comment / submit the review |
+| review (both sides) | `<leader>dA` | PR: draft a comment on the whole file |
 
 作業側（右側）では、通常のマッピングがそのまま使えます。レビューが上書きしたバッファローカルなマッピング（`]c` / `[c`など）は、レビューを閉じると元に戻ります。
 レビュータブの外では、これらのキーはagent-reviewがない場合と同じ動作をします。グローバルマッピングがあればそれが使われ、なければ組み込みコマンドが使われます。
@@ -244,6 +245,7 @@ vim.keymap.set("n", "<Tab>", function() require("agent-review").next_file() end)
 | `pr_next_comment` | `<Plug>(agent-review-pr-next-comment)` | PR: next unresolved comment or draft across files (wraps around) |
 | `pr_prev_comment` | `<Plug>(agent-review-pr-prev-comment)` | PR: previous unresolved comment or draft across files (wraps around) |
 | `pr_comment` | `<Plug>(agent-review-pr-comment)` (normal, visual) | PR: draft a comment on the line(s) |
+| `pr_file_comment` | `<Plug>(agent-review-pr-file-comment)` | PR: draft a comment on the whole file |
 | `pr_submit` | `<Plug>(agent-review-pr-submit)` | PR: submit the drafted review |
 | `toggle_viewed` | `<Plug>(agent-review-toggle-viewed)` | Mark the file as viewed / not viewed (tree: the line under the cursor) |
 | `toggle_mode` | `<Plug>(agent-review-toggle-mode)` | Switch between uncommitted changes and the whole branch |
@@ -332,6 +334,7 @@ require("telescope").load_extension("agent_review")
 書いたものはすべて、まず**ドラフト**としてstateディレクトリ以下にPRごとに保存されます（Neovimを閉じても残ります）。送信すると、**1回のリクエスト**でGitHubに送られます。
 
 - `<leader>da`でカーソル行、またはビジュアルモードで選択した行にコメントします。右側ではPRのコードに対してコメントし、左側では削除された側にコメントします。小さなmarkdownウィンドウが開きます: `:w`（または`<C-s>`）でドラフトを保存し、`q`でキャンセルします。同じ行で再度実行するとドラフトを編集でき、空の状態で保存するとドラフトは削除されます。GitHubは差分に表示されている行（変更箇所とその前後3行）へのコメントしか受け付けないため、それ以外の行は即座に拒否されます。
+- `<leader>dA`で表示中のファイル全体にコメントします（左右どちらの窓からでも、ツリーからでも使えます）。ファイルへのコメントは、自分の下書きもGitHub上のものも1行目の下（その行へのコメントより先）に表示されます。1行目で`<leader>dc`を押すと開け、`]r` / `[r`もそこで止まります。
 - スレッドウィンドウ（`<leader>dc`）内では: `r`で返信をドラフトし、`R`でスレッドの解決状態をトグルします。
 - ドラフトはインラインで表示されます（`📝 draft: …`、`📝 draft reply`、`(will resolve)`）。
 - `:AgentReviewPRSubmit approve` / `request_changes` / `comment`（または`<leader>dS`）でレビューの概要を入力するウィンドウが開きます。`:w`で、ドラフトしたすべてのコメント、返信、解決操作をまとめてレビューとして送信します。verdict（評価）を指定しない場合、ドラフトしたコメントは「Comment」レビューとして送信され、返信・解決のみの場合はそのまま送信されます。
@@ -468,7 +471,7 @@ require("agent-review").setup({
     review = {
       next_file = "]f", prev_file = "[f", next_hunk = "]c", prev_hunk = "[c", toggle_viewed = "<leader>dv",
       toggle_mode = "<leader>dm", tree_focus = "<leader>de",
-      pr_thread = "<leader>dc", pr_conversation = "<leader>dC", pr_comment = "<leader>da", pr_submit = "<leader>dS",
+      pr_thread = "<leader>dc", pr_conversation = "<leader>dC", pr_comment = "<leader>da", pr_file_comment = "<leader>dA", pr_submit = "<leader>dS",
       pr_next_comment = "]r", pr_prev_comment = "[r",
     },
     base = { close = "q", send_to_claude = "<C-l>" },

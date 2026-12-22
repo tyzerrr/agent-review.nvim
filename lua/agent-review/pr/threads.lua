@@ -38,7 +38,16 @@ end
 ---@return AgentReviewThread[]
 function M.for_file(threads, rel, side)
 	return vim.tbl_filter(function(t)
-		return t.path == rel and t.side == side and t.line ~= nil and not t.outdated
+		return t.path == rel and t.side == side and t.line ~= nil and not t.outdated and t.subject ~= "FILE"
+	end, threads or {})
+end
+
+---ファイル全体へのスレッド。行が無いので outdated でも出す。
+---@param threads AgentReviewThread[]
+---@return AgentReviewThread[]
+function M.for_whole_file(threads, rel)
+	return vim.tbl_filter(function(t)
+		return t.path == rel and t.subject == "FILE"
 	end, threads or {})
 end
 
@@ -91,39 +100,69 @@ local function draft_of(s)
 	return require("agent-review.pr.draft").load(s.pr.repo, s.pr.meta.number)
 end
 
----@param d AgentReviewDraft
----@return table<integer, integer> 行 -> そこに足したコメントの行数
-local function place(buf, threads, drafts, d)
-	api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-	local added = {}
-	local last = api.nvim_buf_line_count(buf)
-	local opts = config.options.pr or {}
+local function replied_of(d)
 	local replied = {}
 	for _, r in ipairs(d.replies) do
 		replied[r.thread_id] = true
 	end
+	return replied
+end
+
+---@param t AgentReviewThread
+---@param d AgentReviewDraft
+local function thread_chunks(t, d, replied, prefix)
+	local author, text = M.summary(t)
+	local hl = t.resolved and "AgentReviewCommentResolved" or "AgentReviewComment"
+	local pending = ""
+	if replied[t.id] then
+		pending = pending .. "  📝 draft reply"
+	end
+	if d.resolve[t.id] == true then
+		pending = pending .. "  (will resolve)"
+	elseif d.resolve[t.id] == false then
+		pending = pending .. "  (will unresolve)"
+	end
+	local chunks = {
+		{ "  " .. (t.resolved and "✓ resolved  " or "💬 ") .. (prefix or ""), hl },
+		{ author, t.resolved and hl or M.author_hl(author) },
+		{ ": " .. text, hl },
+	}
+	if pending ~= "" then
+		table.insert(chunks, { pending, "AgentReviewDraft" })
+	end
+	return chunks
+end
+
+---@param d AgentReviewDraft
+---@param whole? { threads: AgentReviewThread[], drafts: AgentReviewDraftComment[] } ファイル全体へのコメント
+---@return table<integer, integer> 行 -> そこに足したコメントの行数
+local function place(buf, threads, drafts, d, whole)
+	api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+	local added = {}
+	local last = api.nvim_buf_line_count(buf)
+	local opts = config.options.pr or {}
+	local replied = replied_of(d)
+	-- 1行目の上（virt_lines_above）だと、diffの左右同期が topfill を diff の filler だけで決めるため
+	-- 画面に出ない。1行目の下に、その行へのコメントより先に出す（同じ行では先に置いた extmark が上に並ぶ）。
+	local lines = {}
+	for _, t in ipairs(whole and whole.threads or {}) do
+		table.insert(lines, thread_chunks(t, d, replied, "file · "))
+	end
+	for _, c in ipairs(whole and whole.drafts or {}) do
+		table.insert(lines, { { "  📝 draft (file): " .. first_line(c.body, 60), "AgentReviewDraft" } })
+	end
+	if #lines > 0 then
+		pcall(api.nvim_buf_set_extmark, buf, ns, 0, 0, { virt_lines = lines })
+		added[1] = #lines
+	end
 	for _, t in ipairs(threads) do
-		local author, text = M.summary(t)
 		local hl = t.resolved and "AgentReviewCommentResolved" or "AgentReviewComment"
-		local pending = ""
-		if replied[t.id] then
-			pending = pending .. "  📝 draft reply"
-		end
-		if d.resolve[t.id] == true then
-			pending = pending .. "  (will resolve)"
-		elseif d.resolve[t.id] == false then
-			pending = pending .. "  (will unresolve)"
-		end
-		local chunks = { { "  " .. (t.resolved and "✓ resolved  " or "💬 "), hl }, { author, t.resolved and hl or M.author_hl(author) }, { ": " .. text, hl } }
-		if pending ~= "" then
-			table.insert(chunks, { pending, "AgentReviewDraft" })
-		end
 		-- 行末だと長い行で画面の外に出てしまうので、GitHubと同じくコメントは行の下に出す。
 		local line = math.min(t.line, last)
 		pcall(api.nvim_buf_set_extmark, buf, ns, line - 1, 0, {
 			sign_text = t.resolved and (opts.resolved_sign or "✓") or (opts.comment_sign or "💬"),
 			sign_hl_group = hl,
-			virt_lines = { chunks },
+			virt_lines = { thread_chunks(t, d, replied) },
 		})
 		added[line] = (added[line] or 0) + 1
 	end
@@ -139,9 +178,16 @@ local function place(buf, threads, drafts, d)
 	return added
 end
 
+
 local function drafts_for(d, rel, side)
 	return vim.tbl_filter(function(c)
-		return c.path == rel and c.side == side
+		return c.path == rel and c.side == side and c.subject ~= "FILE"
+	end, d.comments)
+end
+
+local function file_drafts_for(d, rel)
+	return vim.tbl_filter(function(c)
+		return c.path == rel and c.subject == "FILE"
 	end, d.comments)
 end
 
@@ -157,7 +203,8 @@ function M.annotate(s)
 	local left = api.nvim_win_get_buf(s.left_win)
 	api.nvim_buf_clear_namespace(right, pad_ns, 0, -1)
 	api.nvim_buf_clear_namespace(left, pad_ns, 0, -1)
-	local right_added = place(right, rel and M.for_file(s.pr.threads, rel, "RIGHT") or {}, rel and drafts_for(d, rel, "RIGHT") or {}, d)
+	local whole = rel and { threads = M.for_whole_file(s.pr.threads, rel), drafts = file_drafts_for(d, rel) } or nil
+	local right_added = place(right, rel and M.for_file(s.pr.threads, rel, "RIGHT") or {}, rel and drafts_for(d, rel, "RIGHT") or {}, d, whole)
 	if vim.b[left].agent_review_side ~= "base" then
 		return
 	end
@@ -181,15 +228,20 @@ function M.clear_all()
 	end
 end
 
----窓のカーソル行にかかるスレッド。
+---窓のカーソル行にかかるスレッド。ファイル全体へのスレッドは表示している右の1行目で開く。
 ---@return AgentReviewThread[]
 function M.at_cursor(s, win)
 	local side = win == s.left_win and "LEFT" or "RIGHT"
 	local line = api.nvim_win_get_cursor(win)[1]
-	return vim.tbl_filter(function(t)
-		local first = t.start_line or t.line
-		return line >= first and line <= t.line
-	end, M.for_file(s.pr.threads, s.current_rel, side))
+	local found = side == "RIGHT" and line == 1 and M.for_whole_file(s.pr.threads, s.current_rel) or {}
+	vim.list_extend(
+		found,
+		vim.tbl_filter(function(t)
+			local first = t.start_line or t.line
+			return line >= first and line <= t.line
+		end, M.for_file(s.pr.threads, s.current_rel, side))
+	)
+	return found
 end
 
 local function ago(iso)
@@ -209,7 +261,8 @@ local function thread_lines(threads, d)
 		if d and d.resolve[t.id] ~= nil then
 			state = state .. (d.resolve[t.id] and "  (will resolve)" or "  (will unresolve)")
 		end
-		table.insert(lines, ("### %s:%d%s"):format(t.path, t.line or t.original_line or 0, state))
+		local where = t.subject == "FILE" and (t.path .. " (file)") or ("%s:%d"):format(t.path, t.line or t.original_line or 0)
+		table.insert(lines, ("### %s%s"):format(where, state))
 		table.insert(ranges, { first = #lines, thread = t })
 		for _, c in ipairs(t.comments) do
 			table.insert(lines, "")
@@ -353,13 +406,22 @@ function M.targets(s)
 		table.insert(out, entry)
 	end
 	for _, t in ipairs(s.pr.threads or {}) do
-		if not t.resolved and not t.outdated and t.line ~= nil then
+		if t.subject == "FILE" then
+			-- ファイル全体へのコメントは右の1行目の上に出しているので、そこへ移る。
+			if not t.resolved then
+				add(t.path, "RIGHT", 1, 1)
+			end
+		elseif not t.resolved and not t.outdated and t.line ~= nil then
 			add(t.path, t.side, t.line, t.start_line)
 		end
 	end
 	local d = draft_of(s)
 	for _, c in ipairs(d.comments) do
-		add(c.path, c.side, c.line, c.start_line)
+		if c.subject == "FILE" then
+			add(c.path, "RIGHT", 1, 1)
+		else
+			add(c.path, c.side, c.line, c.start_line)
+		end
 	end
 	table.sort(out, is_before)
 	return out

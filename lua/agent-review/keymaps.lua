@@ -102,6 +102,13 @@ M.actions = {
 		end,
 		plug = "pr-comment",
 	},
+	pr_file_comment = {
+		desc = "PR: comment on the whole file (draft)",
+		fn = function()
+			ar().pr_file_comment()
+		end,
+		plug = "pr-file-comment",
+	},
 	pr_submit = {
 		desc = "PR: submit the review",
 		fn = function()
