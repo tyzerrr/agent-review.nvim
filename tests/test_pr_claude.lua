@@ -32,6 +32,22 @@ local function comments_body()
 						pageInfo = { hasNextPage = false },
 						nodes = {
 							{
+								id = "TF",
+								path = "app.go",
+								line = vim.NIL,
+								startLine = vim.NIL,
+								originalLine = vim.NIL,
+								diffSide = "RIGHT",
+								isResolved = false,
+								isOutdated = false,
+								subjectType = "FILE",
+								comments = {
+									nodes = {
+										{ id = "CF", databaseId = 3, author = { login = "carol" }, body = "Split this file.", createdAt = "2026-10-01T00:00:00Z", url = "u3" },
+									},
+								},
+							},
+							{
 								id = "T1",
 								path = "app.go",
 								line = 2,
@@ -146,6 +162,21 @@ T["without the PR branch locally, the note says where the code is"] = function()
 	local text = table.concat(vim.fn.readfile(sent()[1].path), "\n")
 	eq(text:find("feature", 1, true) ~= nil, true)
 	eq(text:find("read-only", 1, true) ~= nil, true)
+end
+
+T["a comment on the whole file sends the file without a line range"] = function()
+	open_thread_window()
+	child.type_keys("<Esc>")
+	child.lua([[local s = require("agent-review")._session
+		vim.api.nvim_set_current_win(s.right_win)
+		vim.api.nvim_win_set_cursor(s.right_win, { 1, 0 })]])
+	child.type_keys(" dc", "c")
+	local s = sent()
+	eq(#s, 2)
+	local text = table.concat(vim.fn.readfile(s[1].path), "\n")
+	eq(text:find("`app.go` (on the whole file)", 1, true) ~= nil, true)
+	eq(text:find("Split this file.", 1, true) ~= nil, true)
+	eq({ s[2].path, s[2].s, s[2].e }, { state_dir .. "/github.com/o/r/7/app.go", vim.NIL, vim.NIL })
 end
 
 T["warns when claudecode.nvim is not installed"] = function()

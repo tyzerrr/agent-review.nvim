@@ -387,6 +387,11 @@ M.pr_comment = with_pr(function(s)
 	require("agent-review.pr.review").comment(s, win, l1, l2)
 end)
 
+---表示中のファイル全体へのレビューコメントの下書きを書く。
+M.pr_file_comment = with_pr(function(s)
+	require("agent-review.pr.review").comment_file(s)
+end)
+
 ---下書き（コメント・返信・解決）をまとめて送る。
 ---@param event? "approve"|"request_changes"|"comment"
 M.pr_submit = with_pr(function(s, event)

@@ -46,12 +46,18 @@ function M.send_thread(s, t)
 	local local_dir = M.local_checkout(pr.repo, meta.head_ref)
 	local line = t.line or t.original_line
 	local first = t.start_line or line
-	local where = first and first ~= line and ("%s:%d-%d"):format(t.path, first, line) or ("%s:%d"):format(t.path, line or 0)
+	local whole = t.subject == "FILE"
+	local where = whole and t.path
+		or first and first ~= line and ("%s:%d-%d"):format(t.path, first, line)
+		or ("%s:%d"):format(t.path, line or 0)
+	local about = whole and "on the whole file"
+		or t.side == "LEFT" and "on lines the PR removed"
+		or "on the PR's version of the file"
 
 	local lines = {
 		("# Review comment on PR #%d: %s"):format(meta.number, meta.title or ""),
 		"",
-		("- File: `%s` (%s)"):format(where, t.side == "LEFT" and "on lines the PR removed" or "on the PR's version of the file"),
+		("- File: `%s` (%s)"):format(where, about),
 	}
 	if local_dir then
 		table.insert(lines, ("- The PR branch `%s` is checked out at `%s`. Make the change there."):format(meta.head_ref, local_dir))
@@ -83,7 +89,7 @@ function M.send_thread(s, t)
 	local code = (local_dir or s.root) .. "/" .. t.path
 	local mentions = { { path = file } }
 	-- 削除された行への指摘は今のファイルの行番号と対応しないので、ファイルだけを渡す。
-	if t.side == "LEFT" or not line then
+	if whole or t.side == "LEFT" or not line then
 		table.insert(mentions, { path = code })
 	else
 		table.insert(mentions, { path = code, l1 = first, l2 = line })

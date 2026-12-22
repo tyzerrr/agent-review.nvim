@@ -40,6 +40,11 @@ local function split(body)
 	return body ~= "" and vim.split(body, "\n", { plain = true }) or {}
 end
 
+local function is_file(c)
+	return c.subject == "FILE"
+end
+M.is_file = is_file
+
 ---カーソル行（またはl1〜l2）にコメントを書く。同じ場所の下書きがあればそれを編集する。
 ---@param s AgentReviewSession
 function M.comment(s, win, l1, l2)
@@ -65,7 +70,7 @@ function M.comment(s, win, l1, l2)
 	local repo, n = s.pr.repo, s.pr.meta.number
 	local start_line = l1 < l2 and l1 or nil
 	local function same(c)
-		return c.path == rel and c.side == side and c.line == l2 and c.start_line == start_line
+		return not is_file(c) and c.path == rel and c.side == side and c.line == l2 and c.start_line == start_line
 	end
 	local existing
 	for _, c in ipairs(draft.load(repo, n).comments) do
@@ -84,6 +89,40 @@ function M.comment(s, win, l1, l2)
 			end, d.comments)
 			if body ~= "" then
 				table.insert(d.comments, { id = draft.new_id(), path = rel, line = l2, start_line = start_line, side = side, body = body })
+			end
+			draft.save(repo, n, d)
+			refresh_view(s)
+		end,
+	})
+end
+
+---表示中のファイル全体にコメントを書く（1ファイルに下書き1つ）。
+---@param s AgentReviewSession
+function M.comment_file(s)
+	local rel = s.current_rel
+	if not (rel and s:file(rel)) then
+		return notify("comments can only be added to files changed in the PR", vim.log.levels.WARN)
+	end
+	local repo, n = s.pr.repo, s.pr.meta.number
+	local function same(c)
+		return is_file(c) and c.path == rel
+	end
+	local existing
+	for _, c in ipairs(draft.load(repo, n).comments) do
+		if same(c) then
+			existing = c
+		end
+	end
+	compose.open({
+		title = (" Comment on %s (whole file) "):format(rel),
+		lines = existing and split(existing.body) or {},
+		on_save = function(body)
+			local d = draft.load(repo, n)
+			d.comments = vim.tbl_filter(function(c)
+				return not same(c)
+			end, d.comments)
+			if body ~= "" then
+				table.insert(d.comments, { id = draft.new_id(), path = rel, subject = "FILE", body = body })
 			end
 			draft.save(repo, n, d)
 			refresh_view(s)
@@ -149,10 +188,7 @@ local function build(s, d, event, body)
 			"$body: String",
 			"$threads: [DraftPullRequestReviewThread]",
 		})
-		table.insert(
-			fields,
-			"review: addPullRequestReview(input: {pullRequestId: $prId, commitOID: $commit, event: $event, body: $body, threads: $threads}) { pullRequestReview { id url } }"
-		)
+		local files = vim.tbl_filter(is_file, d.comments)
 		vars.commit = s.pr.head
 		vars.event = event
 		vars.body = body
@@ -163,8 +199,36 @@ local function build(s, d, event, body)
 				t.startSide = c.side
 			end
 			return t
-		end, d.comments)
-		parts.review = { kind = "review" }
+		end, vim.tbl_filter(function(c)
+			return not is_file(c)
+		end, d.comments))
+		if #files == 0 then
+			table.insert(
+				fields,
+				"review: addPullRequestReview(input: {pullRequestId: $prId, commitOID: $commit, event: $event, body: $body, threads: $threads}) { pullRequestReview { id url } }"
+			)
+			parts.review = { kind = "review" }
+		else
+			-- addPullRequestReview の threads はファイル全体へのコメントを受け付けない。
+			-- 保留中のレビューを作り、そこにファイルへのスレッドを足してから出す（mutation は上から順に実行される）。
+			table.insert(
+				fields,
+				"review: addPullRequestReview(input: {pullRequestId: $prId, commitOID: $commit, threads: $threads}) { pullRequestReview { id url } }"
+			)
+			parts.review = { kind = "review", pending = true }
+			for i, c in ipairs(files) do
+				local alias = "file" .. i
+				table.insert(decls, ("$%s: AddPullRequestReviewThreadInput!"):format(alias))
+				table.insert(fields, ("%s: addPullRequestReviewThread(input: $%s) { thread { id } }"):format(alias, alias))
+				vars[alias] = { pullRequestId = s.pr.pr_id, path = c.path, body = c.body, subjectType = "FILE" }
+				parts[alias] = { kind = "file", id = c.id }
+			end
+			table.insert(
+				fields,
+				"submit: submitPullRequestReview(input: {pullRequestId: $prId, event: $event, body: $body}) { pullRequestReview { id url } }"
+			)
+			parts.submit = { kind = "submit" }
+		end
 	end
 	for i, r in ipairs(d.replies) do
 		local alias = "reply" .. i
@@ -224,7 +288,15 @@ local function send(s, event, body, only_viewed)
 			if data[alias] ~= nil then
 				sent = sent + 1
 				if part.kind == "review" then
-					current.comments = {}
+					current.comments = vim.tbl_filter(is_file, current.comments)
+					if not part.pending then
+						current.summary = ""
+					end
+				elseif part.kind == "file" then
+					current.comments = vim.tbl_filter(function(c)
+						return c.id ~= part.id
+					end, current.comments)
+				elseif part.kind == "submit" then
 					current.summary = ""
 				elseif part.kind == "viewed" then
 					current.viewed[part.path] = nil
@@ -237,7 +309,8 @@ local function send(s, event, body, only_viewed)
 				end
 			end
 		end
-		if sent < vim.tbl_count(parts) and event and data.review == nil then
+		local final = parts.submit and "submit" or "review"
+		if event and data[final] == nil then
 			current.summary = body
 		end
 		draft.save(repo, n, current)
@@ -248,9 +321,13 @@ local function send(s, event, body, only_viewed)
 			local messages = vim.tbl_map(function(e)
 				return e.message
 			end, errors)
-			return notify("submit failed: " .. table.concat(messages, "; "), vim.log.levels.ERROR)
+			local msg = "submit failed: " .. table.concat(messages, "; ")
+			if parts.submit and data.review ~= nil and data.submit == nil then
+				msg = msg .. " (the review is left pending on GitHub; submit or discard it there)"
+			end
+			return notify(msg, vim.log.levels.ERROR)
 		end
-		local review = data.review and data.review.pullRequestReview
+		local review = (data.submit or data.review or {}).pullRequestReview
 		if review then
 			notify(("review submitted%s"):format(review.url and (": " .. review.url) or ""))
 		else

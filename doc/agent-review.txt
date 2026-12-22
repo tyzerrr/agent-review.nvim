@@ -109,6 +109,7 @@ Defaults:
           <leader>dc  pr_thread       <leader>dC  pr_conversation
           ]r          pr_next_comment [r          pr_prev_comment
           <leader>da  pr_comment (n,x) <leader>dS pr_submit
+          <leader>dA  pr_file_comment
   base    q           close           <C-l> (x)   send_to_claude
   tree    <CR> o      tree_open       <Tab>       toggle_viewed
           m           toggle_mode     R           refresh
@@ -140,6 +141,7 @@ Actions and their <Plug> mappings:
   pr_next_comment  <Plug>(agent-review-pr-next-comment)
   pr_prev_comment  <Plug>(agent-review-pr-prev-comment)
   pr_comment       <Plug>(agent-review-pr-comment)        (normal, visual)
+  pr_file_comment  <Plug>(agent-review-pr-file-comment)
   pr_submit        <Plug>(agent-review-pr-submit)
   toggle_viewed    <Plug>(agent-review-toggle-viewed)
   toggle_mode      <Plug>(agent-review-toggle-mode)
@@ -255,7 +257,8 @@ one request on submit or when the review closes. The base winbar shows the
 CI state and the conversation lists every check.
 
 Writing is done as drafts kept under the state directory: <leader>da
-comments on the cursor line (or the visual selection), `r` / `R` in the
+comments on the cursor line (or the visual selection), <leader>dA on the
+whole file (shown under the first line), `r` / `R` in the
 thread window draft a reply / toggle resolving, and `c` sends the thread
 with the commented lines to Claude Code (pointing at your own checkout of
 the PR's branch when there is one). |:AgentReviewPRSubmit|

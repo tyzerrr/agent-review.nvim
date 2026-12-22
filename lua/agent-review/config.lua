@@ -110,6 +110,7 @@ M.defaults = {
 			pr_thread = "<leader>dc",
 			pr_conversation = "<leader>dC",
 			pr_comment = "<leader>da",
+			pr_file_comment = "<leader>dA",
 			pr_submit = "<leader>dS",
 			pr_next_comment = "]r",
 			pr_prev_comment = "[r",

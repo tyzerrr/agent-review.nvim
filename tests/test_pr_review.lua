@@ -43,7 +43,33 @@ local THREAD = {
 	},
 }
 
-local function comments_body()
+local FILE_THREAD = {
+	id = "TF",
+	path = "app.go",
+	line = vim.NIL,
+	startLine = vim.NIL,
+	originalLine = vim.NIL,
+	diffSide = "RIGHT",
+	startDiffSide = vim.NIL,
+	isResolved = false,
+	isOutdated = false,
+	subjectType = "FILE",
+	comments = {
+		nodes = {
+			{
+				id = "CF",
+				databaseId = 2,
+				author = { login = "carol" },
+				body = "Split this file?",
+				createdAt = "2026-10-01T00:00:00Z",
+				url = "u",
+				replyTo = vim.NIL,
+			},
+		},
+	},
+}
+
+local function comments_body(threads)
 	return {
 		data = {
 			repository = {
@@ -54,7 +80,7 @@ local function comments_body()
 					createdAt = "2026-09-30T00:00:00Z",
 					updatedAt = "2026-10-01T00:00:00Z",
 					author = { login = "alice" },
-					reviewThreads = { pageInfo = { hasNextPage = false }, nodes = { THREAD } },
+					reviewThreads = { pageInfo = { hasNextPage = false }, nodes = threads or { THREAD } },
 					reviews = { nodes = {} },
 					comments = { nodes = {} },
 				},
@@ -69,7 +95,7 @@ local function set_gh(rules)
 end
 
 -- 送信（mutation）への応答。data は alias ごとの結果、errors は失敗した alias。
-local function rules(mutation)
+local function rules(mutation, threads)
 	return {
 		{ match = { "repos/o/r/pulls/7" }, headers = { ETag = '"h1"' }, body = pull(7, fx.head) },
 		{
@@ -82,7 +108,7 @@ local function rules(mutation)
 				},
 			},
 		},
-		{ match = { "graphql", "reviewThreads" }, body = comments_body() },
+		{ match = { "graphql", "reviewThreads" }, body = comments_body(threads) },
 	}
 end
 
@@ -145,6 +171,28 @@ end
 
 local function draft()
 	return child.lua([[return require("agent-review.pr.draft").load(require("agent-review")._session.pr.repo, 7)]])
+end
+
+---ファイル全体へのコメント（1行目の下に、その行へのコメントより先に出す）。
+local function file_marks(side)
+	return child.lua(
+		[[
+		local side = ...
+		local s = require("agent-review")._session
+		local buf = vim.api.nvim_win_get_buf(side == "left" and s.left_win or s.right_win)
+		local out = {}
+		for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, require("agent-review.pr.threads").ns, 0, -1, { details = true })) do
+			for _, l in ipairs(m[4].virt_lines or {}) do
+				local text = table.concat(vim.tbl_map(function(c) return c[1] end, l), "")
+				if text:find("file · ", 1, true) or text:find("draft (file)", 1, true) then
+					table.insert(out, { line = m[2] + 1, text = text })
+				end
+			end
+		end
+		return out
+	]],
+		{ side }
+	)
 end
 
 local function marks(side)
@@ -268,6 +316,102 @@ T["comment"]["drafts survive closing and reopening the PR"] = function()
 	open_pr()
 	show("new.go")
 	eq(#marks("right"), 1)
+end
+
+T["file comment"] = MiniTest.new_set()
+
+T["file comment"]["<leader>dA drafts a comment on the whole file, shown under the first line"] = function()
+	open_pr()
+	show("new.go")
+	focus("right", 2)
+	child.type_keys(" dA")
+	eq(child.lua_get([[vim.api.nvim_win_get_config(0).title[1][1] ]]):find("new.go", 1, true) ~= nil, true)
+	write_compose({ "Needs tests." })
+	local d = draft()
+	eq(#d.comments, 1)
+	eq({ d.comments[1].path, d.comments[1].subject, d.comments[1].body, d.comments[1].line }, { "new.go", "FILE", "Needs tests.", nil })
+	local m = file_marks("right")
+	eq(#m, 1)
+	eq(m[1].line, 1)
+	eq(m[1].text:find("Needs tests.", 1, true) ~= nil, true)
+	-- 行への下書きは増えない（印はファイルへのコメントの1つだけ）
+	eq(#marks("right"), 1)
+end
+
+T["file comment"]["works from the base window and reopens the same draft"] = function()
+	open_pr()
+	show("app.go")
+	focus("left", 1)
+	child.type_keys(" dA")
+	write_compose({ "first" })
+	focus("right", 2)
+	child.type_keys(" dA")
+	eq(child.lua_get([[vim.api.nvim_buf_get_lines(0, 0, -1, false)]]), { "first" })
+	write_compose({ "second" })
+	eq(#draft().comments, 1)
+	eq(draft().comments[1].body, "second")
+	focus("right", 2)
+	child.type_keys(" dA")
+	write_compose({ "" })
+	eq(#draft().comments, 0)
+	eq(file_marks("right"), {})
+end
+
+T["file comment"]["a file comment does not replace a line comment on line 1"] = function()
+	open_pr()
+	show("new.go")
+	focus("right", 1)
+	child.type_keys(" da")
+	write_compose({ "line one" })
+	focus("right", 1)
+	child.type_keys(" dA")
+	eq(child.lua_get([[vim.api.nvim_buf_get_lines(0, 0, -1, false)]]), { "" })
+	write_compose({ "whole file" })
+	eq(#draft().comments, 2)
+end
+
+T["file comment"]["file threads from GitHub show under the first line and open from line 1"] = function()
+	set_gh(rules(nil, { THREAD, FILE_THREAD }))
+	open_pr()
+	show("app.go")
+	local m = file_marks("right")
+	eq(#m, 1)
+	eq(m[1].line, 1)
+	eq(m[1].text:find("carol", 1, true) ~= nil and m[1].text:find("Split this file?", 1, true) ~= nil, true)
+	-- 左の対応する行にも同じ行数の空行を足して並びを保つ
+	eq(
+		child.lua([[local s = require("agent-review")._session
+			local buf = vim.api.nvim_win_get_buf(s.left_win)
+			local ns = vim.api.nvim_get_namespaces()["agent-review-comment-pad"]
+			local out = {}
+			for _, x in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+				out[x[2] + 1] = #x[4].virt_lines
+			end
+			return out[1] ]]),
+		1
+	)
+	focus("right", 1)
+	child.type_keys(" dc")
+	local float = child.lua_get([[table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")]])
+	eq(float:find("Split this file?", 1, true) ~= nil, true)
+	eq(float:find("app.go (file)", 1, true) ~= nil, true)
+	child.type_keys("r")
+	write_compose({ "Later." })
+	eq(draft().replies, { { thread_id = "TF", body = "Later." } })
+end
+
+T["file comment"]["]r stops at file comments on the first line"] = function()
+	set_gh(rules(nil, { FILE_THREAD }))
+	open_pr()
+	show("new.go")
+	focus("right", 2)
+	child.type_keys("]r")
+	eq(
+		child.lua([[local s = require("agent-review")._session
+			local w = vim.api.nvim_get_current_win()
+			return { s.current_rel, w == s.right_win and "RIGHT" or "LEFT", vim.api.nvim_win_get_cursor(w)[1] }]]),
+		{ "app.go", "RIGHT", 1 }
+	)
 end
 
 T["thread"] = MiniTest.new_set()
@@ -394,6 +538,81 @@ T["submit"]["without a verdict only replies and resolves are sent"] = function()
 	local sent = vim.json.decode(mutation_calls()[1].stdin)
 	eq(sent.query:find("addPullRequestReview(", 1, true), nil)
 	eq(sent.variables.resolve1, "T1")
+end
+
+T["submit"]["file comments are added to a pending review that is then submitted"] = function()
+	set_gh(rules({
+		data = {
+			review = { pullRequestReview = { id = "R1", url = "u" } },
+			file1 = { thread = { id = "T9" } },
+			submit = { pullRequestReview = { id = "R1", url = "https://github.com/o/r/pull/7#pullrequestreview-1" } },
+		},
+	}))
+	open_pr()
+	show("new.go")
+	focus("right", 2)
+	child.type_keys(" da")
+	write_compose({ "line comment" })
+	child.type_keys(" dA")
+	write_compose({ "file comment" })
+	child.cmd("AgentReviewPRSubmit request_changes")
+	write_compose({ "please fix" })
+	child.lua("vim.wait(1000, function() return #require('agent-review.pr.draft').load(require('agent-review')._session.pr.repo, 7).comments == 0 end)")
+	local calls = mutation_calls()
+	eq(#calls, 1)
+	local sent = vim.json.decode(calls[1].stdin)
+	-- 行へのコメントは commit を指定した保留中のレビューに入れ、ファイルへのコメントをそこに足してから出す
+	local review_at = sent.query:find("addPullRequestReview(", 1, true)
+	local file_at = sent.query:find("addPullRequestReviewThread(", 1, true)
+	local submit_at = sent.query:find("submitPullRequestReview(", 1, true)
+	eq(review_at ~= nil and file_at ~= nil and submit_at ~= nil, true)
+	eq(review_at < file_at and file_at < submit_at, true)
+	eq(sent.query:match("addPullRequestReview%(input: {([^}]*)}"):find("event", 1, true), nil)
+	eq(sent.variables.threads, { { path = "new.go", line = 2, side = "RIGHT", body = "line comment" } })
+	eq(sent.variables.file1, { pullRequestId = "PR_node_7", path = "new.go", body = "file comment", subjectType = "FILE" })
+	eq(sent.variables.event, "REQUEST_CHANGES")
+	eq(sent.variables.body, "please fix")
+	local d = draft()
+	eq({ #d.comments, d.summary }, { 0, "" })
+	eq(last_msg()[1]:find("pullrequestreview-1", 1, true) ~= nil, true)
+end
+
+T["submit"]["a file comment GitHub rejects stays in the drafts"] = function()
+	set_gh(rules({
+		data = { review = { pullRequestReview = { id = "R1", url = "u" } }, file1 = vim.NIL, submit = { pullRequestReview = { id = "R1", url = "u" } } },
+		errors = { { message = "path not in diff", path = { "file1" } } },
+	}))
+	open_pr()
+	show("new.go")
+	focus("right", 2)
+	child.type_keys(" da")
+	write_compose({ "line comment" })
+	child.type_keys(" dA")
+	write_compose({ "file comment" })
+	child.cmd("AgentReviewPRSubmit comment")
+	write_compose({ "" })
+	child.lua("vim.wait(1000)")
+	local d = draft()
+	eq(#d.comments, 1)
+	eq({ d.comments[1].subject, d.comments[1].body }, { "FILE", "file comment" })
+end
+
+T["submit"]["a review left pending on GitHub is reported"] = function()
+	set_gh(rules({
+		data = { review = { pullRequestReview = { id = "R1", url = "u" } }, file1 = { thread = { id = "T9" } }, submit = vim.NIL },
+		errors = { { message = "boom", path = { "submit" } } },
+	}))
+	open_pr()
+	show("new.go")
+	child.type_keys(" dA")
+	write_compose({ "file comment" })
+	child.cmd("AgentReviewPRSubmit comment")
+	write_compose({ "summary" })
+	child.lua("vim.wait(1000)")
+	local d = draft()
+	eq({ #d.comments, d.summary }, { 0, "summary" })
+	eq(last_msg()[1]:find("pending", 1, true) ~= nil, true)
+	eq(last_msg()[2], vim.log.levels.ERROR)
 end
 
 T["submit"]["nothing to submit says so"] = function()
