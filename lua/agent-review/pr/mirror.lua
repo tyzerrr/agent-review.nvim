@@ -1,3 +1,4 @@
+local config = require("agent-review.config")
 local paths = require("agent-review.pr.paths")
 
 -- PRのコードを置く場所の管理。リポジトリごとに専用の複製（bare）を state ディレクトリに作り、
@@ -31,6 +32,79 @@ local function run(body, cb)
 	local ok, err = coroutine.resume(co)
 	if not ok then
 		cb(tostring(err))
+	end
+end
+
+---手元のチェックアウトで無視されている依存ディレクトリ（node_modules 等）を、PRのworktreeの同じ場所へリンクする。
+---PRのworktreeには git 管理外のものが無く、LSPが import を解決できずエラーだらけになるため。
+---PR側で install を走らせないのは、他人のPRの postinstall スクリプトを実行することになるから。
+---@param await fun(args: string[], cwd: string): boolean, string, string
+local function link_dirs(await, user_root, dir, mirror_dir)
+	local names = config.options.pr.link_dirs
+	if not names or #names == 0 then
+		return
+	end
+	local wanted = {}
+	for _, name in ipairs(names) do
+		wanted[name] = true
+	end
+	local ok, out = await({ "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z" }, user_root)
+	if not ok then
+		return
+	end
+	local real_dir = vim.uv.fs_realpath(dir)
+	local linked = {}
+	for _, entry in ipairs(vim.split(out, "\0", { trimempty = true })) do
+		local rel = entry:gsub("/$", "")
+		-- 親フォルダはPRのコードの一部。PRがコミットしたシンボリックリンクを辿って外に書かないよう実パスで確かめる。
+		local parent = real_dir and vim.uv.fs_realpath(dir .. "/" .. vim.fs.dirname(rel))
+		if
+			wanted[vim.fs.basename(rel)]
+			and parent
+			and (parent == real_dir or vim.startswith(parent, real_dir .. "/"))
+			and vim.fn.isdirectory(parent) == 1
+		then
+			local target = parent .. "/" .. vim.fs.basename(rel)
+			local source = user_root .. "/" .. rel
+			local stat = vim.uv.fs_lstat(target)
+			-- 以前のリンクが別のチェックアウトを指していたら付け替える（リンク以外の実体には触らない）。
+			if stat and stat.type == "link" and vim.uv.fs_readlink(target) ~= source then
+				vim.uv.fs_unlink(target)
+				stat = nil
+			end
+			if not stat then
+				vim.uv.fs_symlink(source, target)
+			end
+			if vim.uv.fs_lstat(target) then
+				-- info/exclude はパターンなので、パスに含まれる glob 文字をエスケープする。
+				table.insert(linked, "/" .. rel:gsub("[%[%]%*%?\\]", "\\%0"))
+			end
+		end
+	end
+	if #linked == 0 then
+		return
+	end
+	-- PRのコミットに .gitignore が無くても、リンクがPRの変更（未追跡ファイル）として一覧に出ないようにする。
+	-- info/exclude は複製の共通ディレクトリにあり、全PRのworktreeに効く。
+	local exclude = mirror_dir .. "/info/exclude"
+	local have = vim.fn.filereadable(exclude) == 1 and vim.fn.readfile(exclude) or {}
+	local seen = {}
+	for _, line in ipairs(have) do
+		seen[line] = true
+	end
+	local added = false
+	for _, rel in ipairs(linked) do
+		if not seen[rel] then
+			table.insert(have, rel)
+			added = true
+		end
+	end
+	if added then
+		-- 書けなくてもPRは開ける（リンクが未追跡ファイルとして見えるだけ）ので、失敗は無視する。
+		pcall(function()
+			vim.fn.mkdir(mirror_dir .. "/info", "p")
+			vim.fn.writefile(have, exclude)
+		end)
 	end
 end
 
@@ -139,6 +213,7 @@ function M.prepare(repo, meta, cb)
 		if not ok then
 			return ("could not check out PR #%d: %s"):format(n, e)
 		end
+		link_dirs(await, repo.root, dir, dirs.mirror)
 		return nil, { root = dir, head = head, base = base }
 	end, cb)
 end

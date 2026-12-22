@@ -73,6 +73,9 @@ M.defaults = {
 		comment_sign = "💬",
 		resolved_sign = "✓",
 		draft_sign = "📝",
+		-- 手元のチェックアウトからPRのコードへリンクする、git管理外の依存ディレクトリの名前。
+		-- PRのコードには node_modules 等が無く、LSPが import を解決できないため。false で無効。
+		link_dirs = { "node_modules" },
 	},
 	-- エージェントがファイルを書き換えたら自動でrefreshする。false で無効。
 	auto_refresh = {
@@ -151,9 +154,13 @@ function M.setup(opts)
 		local user = require("agent-review.keymaps").normalize(opts.keymaps)
 		merged.keymaps = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults.keymaps), user)
 	end
-	-- 配列は番号ごとに混ざってしまうので、ユーザーが書いた lists はデフォルトを丸ごと置き換える。
-	if type(opts.pr) == "table" and opts.pr.lists then
-		merged.pr.lists = vim.deepcopy(opts.pr.lists)
+	-- 配列は番号ごとに混ざってしまうので、ユーザーが書いた配列はデフォルトを丸ごと置き換える。
+	if type(opts.pr) == "table" then
+		for _, key in ipairs({ "lists", "link_dirs" }) do
+			if opts.pr[key] ~= nil then
+				merged.pr[key] = vim.deepcopy(opts.pr[key])
+			end
+		end
 	end
 	M.options = merged
 	return M.options

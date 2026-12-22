@@ -314,6 +314,7 @@ Review anyone's pull request in the same layout: the PR's code on the right with
 
 - `:AgentReviewPR 123` (or pick one from the list) opens PR #123 for review.
 - The diff is the same as GitHub's "Files changed": against the merge-base with the target branch (for merged PRs, the target branch as GitHub recorded it).
+- Dependency folders that git ignores (`node_modules` by default, `pr.link_dirs`) are linked from your own checkout into the PR's code, so the language server resolves imports. Nothing is installed or run for the PR.
 - `:AgentReviewRefresh` picks up new commits pushed to the PR.
 - `:AgentReviewPRClean` removes the checked-out PRs you are not reviewing.
 
@@ -491,6 +492,7 @@ require("agent-review").setup({
     comment_sign = "💬",  -- sign on lines with review comments
     resolved_sign = "✓",
     draft_sign = "📝",
+    link_dirs = { "node_modules" }, -- ignored folders linked from your checkout into the PR's code (false: none)
   },
   claude = {
     focus_after_send = true,     -- jump into the Claude terminal after <C-l>

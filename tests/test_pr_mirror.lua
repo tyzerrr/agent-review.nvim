@@ -68,6 +68,84 @@ T["prepare() leaves the user's repository untouched"] = function()
 	eq(git(fx.user, { "status", "--porcelain" }), "")
 end
 
+-- ユーザーのチェックアウトの .gitignore で無視された依存ディレクトリ（node_modules 等）を作る。
+-- .gitignore 自体は未コミットなので、PRのworktreeには無い（無視設定が無くても未追跡に出ないことも確かめる）。
+local function user_deps()
+	H.write(fx.user, ".gitignore", { "node_modules/", ".venv/" })
+	H.write(fx.user, "node_modules/zod/index.d.ts", { "export {}" })
+	H.write(fx.user, "apps/api/node_modules/drizzle-orm/index.d.ts", { "export {}" })
+	H.write(fx.user, ".venv/bin/python", { "" })
+end
+
+T["prepare() links the user's node_modules into the PR checkout"] = function()
+	user_deps()
+	local _, wt = prepare()
+	eq(vim.uv.fs_realpath(wt.root .. "/node_modules"), vim.uv.fs_realpath(fx.user .. "/node_modules"))
+	-- PRに無いフォルダの中にはリンクを作らない
+	eq(vim.fn.isdirectory(wt.root .. "/apps"), 0)
+	-- 既定では node_modules だけ
+	eq(vim.uv.fs_lstat(wt.root .. "/.venv"), nil)
+	-- リンクはPRの変更として扱われない
+	eq(git(wt.root, { "status", "--porcelain" }), "")
+	eq(git(fx.user, { "status", "--porcelain" }), "?? .gitignore")
+end
+
+T["prepare() keeps the links when the checkout is reused"] = function()
+	user_deps()
+	local _, first = prepare()
+	-- monorepo のパッケージのフォルダ（PRにもある）
+	vim.fn.mkdir(first.root .. "/apps/api", "p")
+	local _, wt = prepare()
+	eq(vim.fn.filereadable(wt.root .. "/node_modules/zod/index.d.ts"), 1)
+	eq(vim.fn.filereadable(wt.root .. "/apps/api/node_modules/drizzle-orm/index.d.ts"), 1)
+	eq(git(wt.root, { "status", "--porcelain" }), "")
+end
+
+T["prepare() never links outside the PR checkout through a symlinked folder"] = function()
+	user_deps()
+	local _, first = prepare()
+	-- PRの作者は worktree の外を指すシンボリックリンクをコミットできる
+	local outside = vim.fn.resolve(vim.fn.tempname())
+	vim.fn.mkdir(outside .. "/api", "p")
+	vim.uv.fs_symlink(outside, first.root .. "/apps")
+	prepare()
+	eq(vim.uv.fs_lstat(outside .. "/api/node_modules"), nil)
+end
+
+T["prepare() points an old link at the current checkout"] = function()
+	user_deps()
+	local _, first = prepare()
+	vim.fn.delete(first.root .. "/node_modules")
+	vim.uv.fs_symlink(vim.fn.tempname(), first.root .. "/node_modules")
+	local _, wt = prepare()
+	eq(vim.fn.filereadable(wt.root .. "/node_modules/zod/index.d.ts"), 1)
+end
+
+T["prepare() escapes glob characters in the excluded paths"] = function()
+	user_deps()
+	H.write(fx.user, "apps/[id]/node_modules/x.d.ts", { "export {}" })
+	local _, first = prepare()
+	vim.fn.mkdir(first.root .. "/apps/[id]", "p")
+	prepare()
+	eq(vim.tbl_contains(lines(state_dir .. "/github.com/o/r/repo.git/info/exclude"), "/apps/\\[id\\]/node_modules"), true)
+	eq(git(first.root, { "status", "--porcelain" }), "")
+end
+
+T["prepare() links the directories named in pr.link_dirs"] = function()
+	require("agent-review.config").setup({ pr = { gh = H.FAKE_GH, state_dir = state_dir, link_dirs = { ".venv" } } })
+	user_deps()
+	local _, wt = prepare()
+	eq(vim.fn.filereadable(wt.root .. "/.venv/bin/python"), 1)
+	eq(vim.uv.fs_lstat(wt.root .. "/node_modules"), nil)
+end
+
+T["prepare() links nothing when pr.link_dirs is false"] = function()
+	require("agent-review.config").setup({ pr = { gh = H.FAKE_GH, state_dir = state_dir, link_dirs = false } })
+	user_deps()
+	local _, wt = prepare()
+	eq(vim.uv.fs_lstat(wt.root .. "/node_modules"), nil)
+end
+
 T["prepare() reuses the checkout and moves it to a new push"] = function()
 	local _, first = prepare()
 	local new_head = H.push_pr_update(fx, 7, "app.go", { "package app", "func A() int { return 3 }" })
